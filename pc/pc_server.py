@@ -477,6 +477,11 @@ def collect_stats(server: "PowerServer") -> dict:
         "user": os.environ.get("USERNAME") or os.environ.get("USER") or "",
         "lastAction": server.last_action,
     }
+    if platform.system() == "Linux":
+        try:
+            data["uptimeSeconds"] = int(float(Path("/proc/uptime").read_text().split()[0]))
+        except (OSError, ValueError, IndexError):
+            pass
     if platform.system() == "Windows":
         try:
             import ctypes

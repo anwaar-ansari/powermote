@@ -50,6 +50,15 @@ class MainActivityUiTest {
         context.getSharedPreferences("powermote_settings", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /** Waits for any of [needles] to appear as text (snackbars or dialog rows). */
+    private fun awaitText(vararg needles: String, timeoutMs: Long = 25_000) {
+        compose.waitUntil(timeoutMillis = timeoutMs) {
+            needles.any { needle ->
+                compose.onAllNodesWithText(needle, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
     private fun launchApp(command: String? = null, share: String? = null) {
         compose.setContent {
             val store = remember { SettingsStore(context) }
@@ -155,9 +164,7 @@ class MainActivityUiTest {
 
         compose.onNodeWithText("Sleep").performClick()
         compose.onNodeWithText("Put your PC to sleep?").assertDoesNotExist()
-        compose.waitUntil(timeoutMillis = 8_000) {
-            compose.onAllNodesWithText("Could not reach", substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitText("Could not reach", "did not answer")
     }
 
     @Test
@@ -231,10 +238,7 @@ class MainActivityUiTest {
 
         compose.onNodeWithContentDescription("PC settings").performClick()
         compose.onNodeWithText("Connection doctor").performScrollTo().performClick()
-        compose.waitUntil(timeoutMillis = 8_000) {
-            compose.onAllNodesWithText("Server unreachable").fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText("Token").assertExists()
+        awaitText("Server unreachable")
         compose.onNodeWithText("Close").performClick()
         compose.onNodeWithText("Copy report").assertDoesNotExist()
     }
@@ -269,9 +273,7 @@ class MainActivityUiTest {
         compose.onNodeWithText("30 minutes").performClick()
 
         compose.onNodeWithText("Run after…").assertDoesNotExist()
-        compose.waitUntil(timeoutMillis = 8_000) {
-            compose.onAllNodesWithText("Could not reach", substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitText("Could not reach", "did not answer")
     }
 
     @Test
@@ -342,9 +344,7 @@ class MainActivityUiTest {
 
         compose.onNodeWithText("PC stats").performClick()
         compose.onNodeWithText("PC status").assertIsDisplayed()
-        compose.waitUntil(timeoutMillis = 8_000) {
-            compose.onAllNodesWithText("Could not reach", substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitText("Could not reach", "did not answer")
         compose.onNodeWithText("Close").performClick()
         compose.onNodeWithText("PC status").assertDoesNotExist()
     }

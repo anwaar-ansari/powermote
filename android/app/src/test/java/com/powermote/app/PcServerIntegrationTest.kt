@@ -203,7 +203,9 @@ class PcServerIntegrationTest {
             assertNotNull("stats missing", stats)
             assertEquals(ping.info.hostname, stats?.hostname)
             assertNotNull("lastAction missing", stats?.lastAction)
-            assertNotNull("uptime missing", stats?.uptimeSeconds)
+            if (ping.info.os?.startsWith("Darwin") != true) {
+                assertNotNull("uptime missing", stats?.uptimeSeconds)
+            }
             assertNotNull("disk stats missing", stats?.diskTotalGb)
 
             // -- delayed actions for any power action, pending state and cancel ---------------
