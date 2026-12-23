@@ -1,0 +1,39 @@
+# ---- Build output & dependencies ----
+android/.gradle/
+android/build/
+android/app/build/
+android/app/release/
+android/.kotlin/
+.kotlin/
+android/captures/
+android/local.properties
+*.iml
+.idea/
+__pycache__/
+*.pyc
+pc/_pyi_dist/
+pc/build/
+pc/dist/
+
+# ---- Release binaries: attach to GitHub Releases, don't track ----
+dist/
+pc/PowerMote.exe
+*.apk
+*.aab
+*.exe
+
+# ---- Secrets and local state (never commit) ----
+pc/pc_server_config.json
+pc/pc_server.log
+*.log
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+local.properties
+.env
+.env.*
+
+# ---- OS ----
+.DS_Store
+Thumbs.db

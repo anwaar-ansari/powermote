@@ -1,0 +1,20 @@
+# Normalize line endings in the repository.
+* text=auto
+
+# Windows batch files need CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell scripts and Gradle wrapper stay LF.
+*.sh text eol=lf
+gradlew text eol=lf
+
+# Binary files
+*.jar binary
+*.ttf binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.apk binary
+*.aab binary
+*.exe binary

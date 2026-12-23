@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_sleep"
+        android:shortcutId="sleep_pc"
+        android:shortcutLongLabel="@string/shortcut_sleep_long"
+        android:shortcutShortLabel="@string/shortcut_sleep_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.powermote.app.MainActivity"
+            android:targetPackage="com.powermote.app">
+            <extra
+                android:name="shortcut_action"
+                android:value="sleep" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_shutdown"
+        android:shortcutId="shutdown_pc"
+        android:shortcutLongLabel="@string/shortcut_shutdown_long"
+        android:shortcutShortLabel="@string/shortcut_shutdown_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.powermote.app.MainActivity"
+            android:targetPackage="com.powermote.app">
+            <extra
+                android:name="shortcut_action"
+                android:value="shutdown" />
+        </intent>
+    </shortcut>
+</shortcuts>

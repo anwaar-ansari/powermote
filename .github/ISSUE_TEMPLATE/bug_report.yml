@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in the app or the PC server did not work as expected.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Server version (status page shows e.g. "1.4 (API 3)") and app version (Android Settings → Apps → PowerMote).
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: e.g. Pixel 8, Android 16
+  - type: dropdown
+    id: network
+    attributes:
+      label: How is the phone connected to the PC?
+      options:
+        - Same Wi-Fi / LAN
+        - Phone on Wi-Fi, PC on Ethernet (same router)
+        - Tailscale
+        - HTTPS tunnel / reverse proxy
+        - Other
+  - type: dropdown
+    id: feature
+    attributes:
+      label: Which part?
+      options:
+        - Pairing / discovery / connection doctor
+        - Main actions (Sleep, Shut down, Restart, Lock…)
+        - Timer / notification / schedules
+        - Scenes or custom buttons
+        - Send to PC / Drop file
+        - Media keys / stats
+        - Widget, tile or deep links
+        - PC server (startup, tray, webhook, setup script)
+        - Design / theme
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Connection doctor report
+      description: Paste the copied Connection doctor report and/or relevant lines from pc_server.log. Remove your token and webhook key.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed tokens / webhook keys from anything I pasted.
+          required: true
+        - label: I searched existing issues first.
