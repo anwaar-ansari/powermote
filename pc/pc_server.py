@@ -318,6 +318,11 @@ def quick_status() -> dict:
                     data["batteryPercent"] = int(power.BatteryLifePercent)
         except Exception:
             pass
+    elif platform.system() == "Linux":
+        try:
+            data["uptimeSeconds"] = int(float(Path("/proc/uptime").read_text().split()[0]))
+        except (OSError, ValueError, IndexError):
+            pass
     return data
 
 

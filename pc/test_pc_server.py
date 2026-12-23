@@ -109,7 +109,7 @@ class PingTests(ServerTestCase):
         self.assertEqual(payload["scenes"], [])
         self.assertIsNone(payload["pending"])
         self.assertNotIn("token", payload)
-        if pc_server.platform.system() == "Windows":
+        if pc_server.platform.system() in ("Windows", "Linux"):
             self.assertGreater(payload.get("uptimeSeconds", 0), 0)
 
     def test_ping_without_token_is_rejected(self) -> None:

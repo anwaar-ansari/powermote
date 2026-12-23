@@ -91,7 +91,10 @@ class PcServerIntegrationTest {
             // Config JSON is unordered, so compare the custom buttons as a set.
             assertEquals(setOf("Mute", "Open Notes"), ping.info.customActions.toSet())
             assertEquals(listOf(PcScene("movie", "Movie night", listOf("lock", "monitoroff"))), ping.info.scenes)
-            assertTrue("uptime missing from ping", (ping.info.uptimeSeconds ?: 0L) > 0L)
+            // Uptime is reported on Windows and Linux (not on macOS).
+            if (ping.info.os?.startsWith("Darwin") != true) {
+                assertTrue("uptime missing from ping", (ping.info.uptimeSeconds ?: 0L) > 0L)
+            }
             assertTrue("sleep missing from actions: ${ping.info.actions}", "sleep" in ping.info.actions)
             assertTrue("media_play_pause missing from actions: ${ping.info.actions}", "media_play_pause" in ping.info.actions)
             assertNull(ping.scheduledForMs)
