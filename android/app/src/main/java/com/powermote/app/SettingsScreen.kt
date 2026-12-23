@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -190,21 +191,29 @@ internal fun SettingsScreen(
     ) {
         Spacer(Modifier.height(10.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(52.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             if (showBack) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
                 Spacer(Modifier.width(4.dp))
             }
-            Text(
-                text = if (firstRun) "Connect your PC" else "PC settings",
-                style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary,
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "PC REMOTE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Accent,
+                    letterSpacing = 1.6.sp,
+                )
+                Text(
+                    text = if (firstRun) "Connect your PC" else "PC settings",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary,
+                )
+            }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = if (firstRun) {
                 "Start the PowerMote server on your PC, then let the app find it on your Wi-Fi. No typing the address or token."
@@ -219,7 +228,7 @@ internal fun SettingsScreen(
 
         // -- Find on Wi-Fi + pairing code ----------------------------------
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = SurfaceCard,
             border = BorderStroke(1.dp, Stroke),
         ) {
@@ -600,7 +609,7 @@ internal fun SettingsScreen(
 
         // -- Behaviour -----------------------------------------------------
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = SurfaceCard,
             border = BorderStroke(1.dp, Stroke),
         ) {
@@ -631,7 +640,7 @@ internal fun SettingsScreen(
         Spacer(Modifier.height(14.dp))
 
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = SurfaceCard,
             border = BorderStroke(1.dp, Stroke),
         ) {

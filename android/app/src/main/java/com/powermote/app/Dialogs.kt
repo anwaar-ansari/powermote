@@ -372,12 +372,15 @@ internal fun SendToPcScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(52.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(54.dp)) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
             }
             Spacer(Modifier.width(4.dp))
-            Text("Send to PC", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+            Column {
+                Text("PC REMOTE", style = MaterialTheme.typography.labelSmall, color = Accent, letterSpacing = 1.6.sp)
+                Text("Send to PC", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+            }
         }
         Spacer(Modifier.height(12.dp))
         Text(

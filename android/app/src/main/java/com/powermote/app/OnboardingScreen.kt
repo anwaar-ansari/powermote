@@ -1,10 +1,11 @@
 package com.powermote.app
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,16 +16,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,8 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,7 +77,11 @@ private val ONBOARD_STEPS = listOf(
     ),
 )
 
-/** Three illustrated steps shown once before the first connection. */
+/**
+ * Three illustrated steps shown once before the first connection.
+ * A giant ghost numeral and signal rings frame the step icon, like a
+ * cover page for each part of the setup.
+ */
 @Composable
 internal fun OnboardingScreen(
     modifier: Modifier = Modifier,
@@ -85,100 +91,134 @@ internal fun OnboardingScreen(
     val step = ONBOARD_STEPS[stepIndex]
     val last = stepIndex == ONBOARD_STEPS.lastIndex
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp),
-    ) {
-        Spacer(Modifier.height(16.dp))
+    Box(modifier = modifier.fillMaxSize()) {
+        BlueprintBackdrop(Modifier.matchParentSize())
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+        ) {
+            Spacer(Modifier.height(18.dp))
+            PowerMoteBrand()
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(0.55f))
+
+            // -- Illustration stage: signal rings, ghost numeral, icon tile -----
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(SurfaceRaised),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .height(228.dp),
             ) {
-                Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Accent, modifier = Modifier.size(23.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("PowerMote", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                Canvas(Modifier.matchParentSize()) {
+                    val stageCenter = Offset(84.dp.toPx(), size.height / 2f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Accent.copy(alpha = if (currentPaletteIsDark) 0.20f else 0.10f),
+                                Color.Transparent,
+                            ),
+                            center = stageCenter,
+                            radius = 190.dp.toPx(),
+                        ),
+                        radius = 190.dp.toPx(),
+                        center = stageCenter,
+                    )
+                    for (radius in listOf(96.dp, 136.dp, 176.dp)) {
+                        drawCircle(
+                            color = Accent.copy(alpha = 0.14f),
+                            radius = radius.toPx(),
+                            center = stageCenter,
+                            style = DrawStroke(width = 1.dp.toPx()),
+                        )
+                    }
+                }
                 Text(
-                    text = "PC REMOTE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    letterSpacing = 1.4.sp,
+                    text = "0${stepIndex + 1}",
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 132.sp,
+                        lineHeight = 132.sp,
+                        letterSpacing = (-5).sp,
+                    ),
+                    color = Accent.copy(alpha = if (currentPaletteIsDark) 0.16f else 0.12f),
+                    maxLines = 1,
                 )
-            }
-        }
-
-        Spacer(Modifier.weight(0.8f))
-
-        Box(
-            modifier = Modifier
-                .size(156.dp)
-                .clip(RoundedCornerShape(40.dp))
-                .background(Brush.linearGradient(listOf(step.start, step.end)))
-                .border(1.dp, step.tint.copy(alpha = 0.28f), RoundedCornerShape(40.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(step.icon, contentDescription = null, tint = step.tint, modifier = Modifier.size(68.dp))
-        }
-
-        Spacer(Modifier.height(28.dp))
-
-        Text(
-            text = "STEP ${stepIndex + 1} OF ${ONBOARD_STEPS.size}",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary,
-            letterSpacing = 1.4.sp,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(step.title, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-        Spacer(Modifier.height(10.dp))
-        Text(step.body, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-
-        Spacer(Modifier.weight(1f))
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (index in ONBOARD_STEPS.indices) {
                 Box(
                     modifier = Modifier
-                        .height(6.dp)
-                        .width(if (index == stepIndex) 26.dp else 8.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (index == stepIndex) Accent else Stroke),
+                        .align(Alignment.CenterStart)
+                        .padding(start = 10.dp)
+                        .size(148.dp)
+                        .clip(RoundedCornerShape(44.dp))
+                        .background(Brush.linearGradient(listOf(step.start, step.end)))
+                        .border(1.dp, step.tint.copy(alpha = 0.30f), RoundedCornerShape(44.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(step.icon, contentDescription = null, tint = step.tint, modifier = Modifier.size(64.dp))
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "STEP ${stepIndex + 1} OF ${ONBOARD_STEPS.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Accent,
+                    letterSpacing = 1.6.sp,
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(1.dp)
+                        .background(Stroke),
                 )
             }
-        }
+            Spacer(Modifier.height(10.dp))
+            Text(step.title, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+            Spacer(Modifier.height(10.dp))
+            Text(step.body, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
 
-        Spacer(Modifier.height(18.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-                onClick = onFinish,
-                colors = ButtonDefaults.textButtonColors(contentColor = TextSecondary),
-            ) {
-                Text("Skip")
-            }
             Spacer(Modifier.weight(1f))
-            Button(
-                onClick = {
-                    if (last) onFinish() else stepIndex += 1
-                },
-                modifier = Modifier.height(52.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = appPrimaryButtonColors(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 26.dp),
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
             ) {
-                Text(if (last) "Connect my PC" else "Next")
+                for (index in ONBOARD_STEPS.indices) {
+                    Box(
+                        modifier = Modifier
+                            .height(6.dp)
+                            .width(if (index == stepIndex) 28.dp else 8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (index == stepIndex) Accent else Stroke),
+                    )
+                }
             }
+
+            Spacer(Modifier.height(18.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = onFinish,
+                    colors = ButtonDefaults.textButtonColors(contentColor = TextSecondary),
+                ) {
+                    Text("Skip")
+                }
+                Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = {
+                        if (last) onFinish() else stepIndex += 1
+                    },
+                    modifier = Modifier.height(54.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = appPrimaryButtonColors(),
+                    contentPadding = PaddingValues(horizontal = 28.dp),
+                ) {
+                    Text(if (last) "Connect my PC" else "Next")
+                }
+            }
+            Spacer(Modifier.height(20.dp))
         }
-        Spacer(Modifier.height(20.dp))
     }
 }

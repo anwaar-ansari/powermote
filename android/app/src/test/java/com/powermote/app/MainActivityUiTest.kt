@@ -52,11 +52,17 @@ class MainActivityUiTest {
 
     /** Waits for any of [needles] to appear as text (snackbars or dialog rows). */
     private fun awaitText(vararg needles: String, timeoutMs: Long = 25_000) {
-        compose.waitUntil(timeoutMillis = timeoutMs) {
-            needles.any { needle ->
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            compose.waitForIdle()
+            val found = needles.any { needle ->
                 compose.onAllNodesWithText(needle, substring = true).fetchSemanticsNodes().isNotEmpty()
             }
+            if (found) return
+            // Real time lets the IO coroutine finish and its main-thread continuation run.
+            Thread.sleep(100)
         }
+        throw AssertionError("Expected one of ${needles.joinToString()} to appear within ${timeoutMs}ms")
     }
 
     private fun launchApp(command: String? = null, share: String? = null) {
@@ -287,7 +293,7 @@ class MainActivityUiTest {
         compose.onNodeWithText("Mute").assertExists()
         compose.onNodeWithText("Open Notes").assertExists()
 
-        compose.onNodeWithText("Mute").performClick()
+        compose.onNodeWithText("Mute").performScrollTo().performClick()
         compose.onNodeWithText("Run \"Mute\" on your PC?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Run \"Mute\" on your PC?").assertDoesNotExist()

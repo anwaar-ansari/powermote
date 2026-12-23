@@ -1,6 +1,7 @@
 package com.powermote.app
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,11 +53,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -95,52 +100,40 @@ internal fun HomeScreen(
     ) {
         Spacer(Modifier.height(12.dp))
 
-        // -- Brand header -------------------------------------------------
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(SurfaceRaised),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Accent, modifier = Modifier.size(23.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("PowerMote", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                Text(
-                    text = "PC REMOTE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    letterSpacing = 1.4.sp,
-                )
-            }
-            IconButton(onClick = onOpenSettings, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "PC settings",
-                    tint = TextPrimary,
-                    modifier = Modifier.size(22.dp),
+        // -- Top stage: blueprint backdrop, brand header, PC hero card ----
+        Box(modifier = Modifier.fillMaxWidth()) {
+            BlueprintBackdrop(Modifier.matchParentSize())
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PowerMoteBrand(Modifier.weight(1f))
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "PC settings",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                PcHeroCard(
+                    target = target,
+                    online = online,
+                    info = info,
+                    onRefresh = onRefresh,
                 )
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(26.dp))
 
-        // -- PC status card -----------------------------------------------
-        PcStatusCard(
-            target = target,
-            online = online,
-            info = info,
-            onRefresh = onRefresh,
-        )
-
-        Spacer(Modifier.height(28.dp))
-
+        Eyebrow("01", "Commands")
+        Spacer(Modifier.height(6.dp))
         Text(
             text = "What should\nyour PC do?",
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineLarge,
             color = TextPrimary,
         )
         Spacer(Modifier.height(8.dp))
@@ -152,43 +145,54 @@ internal fun HomeScreen(
 
         Spacer(Modifier.height(20.dp))
 
-        // -- Main command grid --------------------------------------------
+        // -- Main command bento: Sleep leads, Lock sits beside it ----------
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 ActionButton(
                     action = PcAction.SLEEP,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.45f),
                     busy = busyKey == "action:${PcAction.SLEEP.wire}",
                     enabled = idle,
+                    index = "01",
+                    height = 150.dp,
+                    featured = true,
                     onClick = { onAction(PcAction.SLEEP) },
-                )
-                ActionButton(
-                    action = PcAction.SHUTDOWN,
-                    modifier = Modifier.weight(1f),
-                    busy = busyKey == "action:${PcAction.SHUTDOWN.wire}",
-                    enabled = idle,
-                    onClick = { onAction(PcAction.SHUTDOWN) },
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                ActionButton(
-                    action = PcAction.RESTART,
-                    modifier = Modifier.weight(1f),
-                    busy = busyKey == "action:${PcAction.RESTART.wire}",
-                    enabled = idle,
-                    onClick = { onAction(PcAction.RESTART) },
                 )
                 ActionButton(
                     action = PcAction.LOCK,
                     modifier = Modifier.weight(1f),
                     busy = busyKey == "action:${PcAction.LOCK.wire}",
                     enabled = idle,
+                    index = "02",
+                    height = 150.dp,
                     onClick = { onAction(PcAction.LOCK) },
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ActionButton(
+                    action = PcAction.SHUTDOWN,
+                    modifier = Modifier.weight(1f),
+                    busy = busyKey == "action:${PcAction.SHUTDOWN.wire}",
+                    enabled = idle,
+                    index = "03",
+                    height = 132.dp,
+                    onClick = { onAction(PcAction.SHUTDOWN) },
+                )
+                ActionButton(
+                    action = PcAction.RESTART,
+                    modifier = Modifier.weight(1f),
+                    busy = busyKey == "action:${PcAction.RESTART.wire}",
+                    enabled = idle,
+                    index = "04",
+                    height = 132.dp,
+                    onClick = { onAction(PcAction.RESTART) },
                 )
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(22.dp))
+        Eyebrow("02", "Quick tools")
+        Spacer(Modifier.height(10.dp))
 
         // -- Tools + extra actions (scrollable sideways) ------------------
         Row(
@@ -217,18 +221,20 @@ internal fun HomeScreen(
             }
         }
 
+        Spacer(Modifier.height(20.dp))
+        Eyebrow("03", "Media")
         Spacer(Modifier.height(10.dp))
 
         // -- Media bar -----------------------------------------------------
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(22.dp),
             color = SurfaceCard,
             border = BorderStroke(1.dp, Stroke),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 for (key in MediaKey.entries) {
@@ -238,7 +244,7 @@ internal fun HomeScreen(
                             .weight(1f)
                             .height(46.dp)
                             .alpha(if (idle || busy) 1f else 0.5f)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable(enabled = idle, role = Role.Button, onClick = { onMedia(key) }),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -294,10 +300,13 @@ internal fun HomeScreen(
             }
         }
 
+        var nextSection = 3
+
         if (schedules.isNotEmpty()) {
-            Spacer(Modifier.height(22.dp))
-            SectionLabel("Schedules")
-            Spacer(Modifier.height(8.dp))
+            nextSection += 1
+            Spacer(Modifier.height(24.dp))
+            Eyebrow(nextSection.toString().padStart(2, '0'), "Schedules")
+            Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (schedule in schedules) {
                     ScheduleRow(
@@ -311,9 +320,10 @@ internal fun HomeScreen(
         }
 
         if (scenes.isNotEmpty()) {
-            Spacer(Modifier.height(22.dp))
-            SectionLabel("Scenes")
-            Spacer(Modifier.height(8.dp))
+            nextSection += 1
+            Spacer(Modifier.height(24.dp))
+            Eyebrow(nextSection.toString().padStart(2, '0'), "Scenes")
+            Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (scene in scenes) {
                     SceneRow(
@@ -327,9 +337,10 @@ internal fun HomeScreen(
         }
 
         if (customActions.isNotEmpty()) {
-            Spacer(Modifier.height(22.dp))
-            SectionLabel("On your PC")
-            Spacer(Modifier.height(8.dp))
+            nextSection += 1
+            Spacer(Modifier.height(24.dp))
+            Eyebrow(nextSection.toString().padStart(2, '0'), "On your PC")
+            Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (name in customActions) {
                     CustomActionRow(
@@ -361,8 +372,89 @@ internal fun HomeScreen(
     }
 }
 
+/**
+ * Faint blueprint grid and a cool ambient glow behind the top of the screen —
+ * the visual thread that ties the app to the PC status page.
+ */
 @Composable
-private fun PcStatusCard(
+internal fun BlueprintBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val fadeHeight = 560.dp.toPx().coerceAtMost(size.height)
+        val gridColor = Stroke
+        if (currentPaletteIsDark) {
+            val glowCenter = Offset(size.width * 0.12f, 0f)
+            val glowRadius = size.width * 0.95f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Accent.copy(alpha = 0.20f), Color.Transparent),
+                    center = glowCenter,
+                    radius = glowRadius,
+                ),
+                radius = glowRadius,
+                center = glowCenter,
+            )
+        }
+        val step = 44.dp.toPx()
+        var x = size.width * 0.09f
+        while (x < size.width) {
+            drawLine(
+                brush = Brush.verticalGradient(
+                    colors = listOf(gridColor.copy(alpha = 0.70f), Color.Transparent),
+                    startY = 0f,
+                    endY = fadeHeight,
+                ),
+                start = Offset(x, 0f),
+                end = Offset(x, fadeHeight),
+                strokeWidth = 1f,
+            )
+            x += step
+        }
+        var y = 10.dp.toPx()
+        while (y < fadeHeight) {
+            val fade = 1f - y / fadeHeight
+            drawLine(
+                color = gridColor.copy(alpha = 0.65f * fade),
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1f,
+            )
+            y += step
+        }
+    }
+}
+
+/** Bolt tile + wordmark, shared by Home, Onboarding and the top of inner screens. */
+@Composable
+internal fun PowerMoteBrand(modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Accent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Bolt, contentDescription = null, tint = AccentOn, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text("PowerMote", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+            Text(
+                text = "PC REMOTE",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                letterSpacing = 1.6.sp,
+            )
+        }
+    }
+}
+
+/**
+ * The control-deck hero: hostname in display type, status pill, signal arcs,
+ * and a stat band (battery, uptime, schedules) whenever the PC is answering.
+ */
+@Composable
+private fun PcHeroCard(
     target: PcTarget,
     online: Boolean?,
     info: PcInfo?,
@@ -394,90 +486,236 @@ private fun PcStatusCard(
         pcName != null -> pcName
         else -> "Your PC"
     }
-    val subtitle = statusMetaLine(target, info, online)
+    val live = online == true && info != null
+    val battery = info?.batteryPercent
+    val uptime = info?.uptimeSeconds
+    val schedules = info?.schedules.orEmpty()
+    val hasStats = live && (battery != null || uptime != null || schedules.isNotEmpty())
+    // The stat band carries battery and uptime, so the line under the PC name stays the address.
+    val subtitle = if (hasStats) target.displayAddress else statusMetaLine(target, info, online)
+    val eyebrow = when {
+        !target.isValid -> "SET UP"
+        live -> "CONNECTED TO"
+        online == false -> "NOT REACHABLE"
+        else -> "CONNECTING"
+    }
+    val shape = RoundedCornerShape(28.dp)
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = SurfaceCard,
-        border = BorderStroke(1.dp, Stroke),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 4.dp, top = 14.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
+    Surface(shape = shape, color = SurfaceCard, border = BorderStroke(1.dp, Stroke)) {
+        Box(Modifier.fillMaxWidth()) {
+            // Signal arcs + glow radiating from the bottom-right corner.
+            Canvas(Modifier.matchParentSize()) {
+                val arcColor = when {
+                    online == true -> Accent
+                    online == false -> Danger
+                    else -> TextSecondary
+                }
+                val origin = Offset(size.width - 18.dp.toPx(), size.height + 26.dp.toPx())
+                if (online == true) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Success.copy(alpha = 0.18f), Color.Transparent),
+                            center = origin,
+                            radius = 230.dp.toPx(),
+                        ),
+                        radius = 230.dp.toPx(),
+                        center = origin,
+                    )
+                }
+                for (radius in listOf(96.dp, 148.dp, 200.dp)) {
+                    drawCircle(
+                        color = arcColor.copy(alpha = 0.12f),
+                        radius = radius.toPx(),
+                        center = origin,
+                        style = DrawStroke(width = 1.dp.toPx()),
+                    )
+                }
+            }
+
+            Column(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceRaised),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 18.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Computer,
-                    contentDescription = null,
-                    tint = if (online == true) Accent else TextSecondary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = pillTint.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, pillTint.copy(alpha = 0.32f)),
-            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = eyebrow,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        letterSpacing = 1.6.sp,
+                    )
+                    StatusPill(text = pillText, tint = pillTint)
+                    IconButton(onClick = onRefresh, enabled = target.isValid, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh PC status",
+                            tint = if (target.isValid) TextPrimary else TextSecondary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(pillTint),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(pillText, style = MaterialTheme.typography.labelSmall, color = pillTint, maxLines = 1)
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (online == true) SleepContainer else SurfaceRaised),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Computer,
+                            contentDescription = null,
+                            tint = if (online == true) SleepIcon else TextSecondary,
+                            modifier = Modifier.size(27.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.displaySmall,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-            }
-            IconButton(onClick = onRefresh, enabled = target.isValid, modifier = Modifier.size(38.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh PC status",
-                    tint = if (target.isValid) TextPrimary else TextSecondary,
-                    modifier = Modifier.size(20.dp),
-                )
+
+                if (hasStats) {
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider(color = Stroke, modifier = Modifier.padding(end = 8.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HeroStat(
+                            label = "BATTERY",
+                            value = battery?.let { "$it%" } ?: "—",
+                            modifier = Modifier.weight(1f),
+                            tint = if (info?.batteryPlugged == true) Success else TextPrimary,
+                        )
+                        StatDivider()
+                        HeroStat(
+                            label = "UPTIME",
+                            value = uptime?.let { formatUptimeShort(it) } ?: "—",
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatDivider()
+                        HeroStat(
+                            label = "SCHEDULES",
+                            value = if (schedules.isEmpty()) "None" else schedules.size.toString(),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = TextSecondary,
+private fun StatusPill(text: String, tint: Color) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = tint.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.32f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(tint),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(text, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun HeroStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    tint: Color = TextPrimary,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            letterSpacing = 1.2.sp,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StatDivider() {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 10.dp)
+            .width(1.dp)
+            .height(28.dp)
+            .background(Stroke),
     )
+}
+
+/** Numbered eyebrow: "01 — Commands". */
+@Composable
+private fun Eyebrow(index: String, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = index,
+            style = MaterialTheme.typography.labelSmall,
+            color = Accent,
+            letterSpacing = 1.4.sp,
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .width(18.dp)
+                .height(1.dp)
+                .background(Stroke),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = TextSecondary,
+            letterSpacing = 0.8.sp,
+        )
+    }
 }
 
 @Composable
@@ -486,45 +724,85 @@ private fun ActionButton(
     modifier: Modifier = Modifier,
     busy: Boolean,
     enabled: Boolean,
+    index: String,
+    height: Dp,
+    featured: Boolean = false,
     onClick: () -> Unit,
 ) {
     val style = action.style
     val shape = RoundedCornerShape(28.dp)
     Box(
         modifier = modifier
-            .height(150.dp)
+            .height(height)
             .alpha(if (enabled || busy) 1f else 0.55f)
             .clip(shape)
             .background(Brush.linearGradient(listOf(style.container, style.containerEnd)))
-            .border(1.dp, style.icon.copy(alpha = 0.22f), shape)
+            .border(1.dp, style.icon.copy(alpha = 0.24f), shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
+        if (featured) {
+            // Quiet oversized echo of the action icon — the tile's own glow.
+            Icon(
+                imageVector = action.icon,
+                contentDescription = null,
+                tint = style.icon.copy(alpha = 0.10f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 2.dp)
+                    .size(104.dp),
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(style.icon.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (busy) {
-                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = style.icon, strokeWidth = 2.5.dp)
-                } else {
-                    Icon(action.icon, contentDescription = null, tint = style.icon, modifier = Modifier.size(26.dp))
+                Box(
+                    modifier = Modifier
+                        .size(if (featured) 46.dp else 42.dp)
+                        .clip(RoundedCornerShape(if (featured) 16.dp else 14.dp))
+                        .background(style.icon.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = style.icon, strokeWidth = 2.5.dp)
+                    } else {
+                        Icon(
+                            imageVector = action.icon,
+                            contentDescription = null,
+                            tint = style.icon,
+                            modifier = Modifier.size(if (featured) 26.dp else 23.dp),
+                        )
+                    }
                 }
+                Text(
+                    text = index,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = style.label.copy(alpha = 0.55f),
+                    letterSpacing = 1.2.sp,
+                )
             }
             Column {
-                Text(action.label, style = MaterialTheme.typography.titleMedium, color = style.label)
+                Text(
+                    text = action.label,
+                    style = if (featured) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    color = style.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = action.tagline,
                     style = MaterialTheme.typography.bodySmall,
                     color = style.label.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -540,7 +818,7 @@ private fun ExtraChip(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(50)
     Surface(
         modifier = Modifier
             .height(44.dp)
@@ -552,7 +830,7 @@ private fun ExtraChip(
         border = BorderStroke(1.dp, Stroke),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 13.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (busy) {
