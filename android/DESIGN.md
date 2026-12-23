@@ -12,6 +12,7 @@ Built with Made Good Designs' free tools (https://madegooddesigns.com):
 - **Type scale** — [Type Scale Generator](https://madegooddesigns.com/tools/type-scale-generator/), minor-third (1.2), base 16 px, adjusted for mobile.
 - **Contrast** — [Contrast Checker](https://madegooddesigns.com/tools/contrast-checker/): every text/icon pair below passes AA (4.5:1 normal text, 3:1 large/UI).
 - **DESIGN.md seed** — [DESIGN.md Generator](https://madegooddesigns.com/tools/design-md-generator/) (Mobile app, Technical/Confident/Calm, brand `#5b8cff`), then refined here.
+- **Web status page** — landing-page references from [Frontpages](https://frontpages.dev) (mined with its MCP server): **Exa** (saturated blue hero over a faint blueprint grid, product UI as the one white/contrasting window), **Bolt** (single highlighted word in brand blue under a large bold headline, pill CTAs) and **Nike After Dark** (dark field, oversized display type, soft ambient glow). The page keeps PowerMote's own dark tokens, Space Grotesk/Inter stacks and Sleep-tone pairing card.
 - Fonts are Space Grotesk and Inter under the SIL Open Font License (licence texts in `android/licenses/`, font files in `android/app/src/main/res/font/`).
 
 ## Colour tokens
@@ -70,7 +71,7 @@ Labels on every action container use `#EEEFF1` (12.3–13.1:1 on all starts).
 - **Inputs**: `SurfaceCard` fill, 16 dp radius, 1 dp `Stroke` border, `Accent` focus border/label/cursor, `Danger` error border and supporting text.
 - **Switches**: `Accent` track with `#111111` thumb when on.
 - **Widgets, tiles, launcher icon**: the same tokens — widget background `#0A0C10`, button fills `#182651 / #500B0B / #461B00 / #01312D`, label `#EEEFF1`; launcher background `#182651` with a `#A1C1FE` bolt; Quick Settings glyphs white for system tinting.
-- **Web status page** (`http://127.0.0.1:8765/`): same dark tokens.
+- **Web status page** (`http://127.0.0.1:8765/`): same dark tokens. Full-width hero on a blueprint grid (56 px lines, accent + success ambient glows) with an eyebrow, a clamp(40–68 px) Space Grotesk headline and a muted lede; fixed brand bolt tile and a teal "Server running" pill in the top bar. Below it one "Connect a phone" window panel (`Surface` gradient, 26 dp radius, 3-dot bar, API pill) holding two quick cards — Pairing code on the Sleep gradient (`#182651 → #273D7D`, 40+ px, letter-spaced) and PC address on `SurfaceRaised` — then the remaining rows as a th/td token table with monospace `#A1C1FE` values. Stacks to one card column below 540 px. Only the status dot animates, and only under `prefers-reduced-motion: no-preference`.
 
 ## Voice
 

@@ -1786,10 +1786,7 @@ def render_status_page(server: PowerServer) -> str:
     scenes_text = "; ".join(f"{scene['label']}: {' -> '.join(scene['steps'])}" for scene in load_scenes()) or "None"
 
     rows = [
-        ("PC address", primary or "Run ipconfig to see it"),
-        ("Port", str(port)),
         ("Token", server.token),
-        ("Pairing code", server.pair_code),
         ("Server version", f"{SERVER_VERSION} (API {API_VERSION})"),
         ("Pending action", pending_text),
         ("Scheduled actions", schedules_text),
@@ -1803,36 +1800,264 @@ def render_status_page(server: PowerServer) -> str:
         for label, value in rows
     )
     log_hint = f"Server log: <code>{html.escape(str(_LOG_PATH))}</code>" if _LOG_PATH else "The console window shows live requests."
+    pair_code = html.escape(str(server.pair_code))
+    pc_address = html.escape(str(primary or "Run ipconfig to see it"))
+    css = """
+:root {
+  --bg: #0a0c10;
+  --surface: #10141c;
+  --surface-3: #1e232c;
+  --stroke: #2b2f36;
+  --stroke-strong: #3a4150;
+  --text: #eeeff1;
+  --muted: #adb1ba;
+  --accent: #5b8cff;
+  --accent-soft: #a1c1fe;
+  --success: #2dd4bf;
+  --mono: ui-monospace, "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --display: "Space Grotesk", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(900px 480px at 10% -12%, rgba(91, 140, 255, 0.26), transparent 62%),
+    radial-gradient(760px 420px at 96% 4%, rgba(45, 212, 191, 0.10), transparent 58%),
+    var(--bg);
+  color: var(--text);
+  font: 15px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+.grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(238, 239, 241, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(238, 239, 241, 0.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(920px 620px at 18% 0%, #000 20%, transparent 78%);
+  mask-image: radial-gradient(920px 620px at 18% 0%, #000 20%, transparent 78%);
+}
+main {
+  position: relative;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 28px 24px 44px;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 56px;
+}
+.brand { display: inline-flex; align-items: center; gap: 11px; }
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: #111111;
+  background: var(--accent);
+  box-shadow: 0 8px 24px rgba(91, 140, 255, 0.35);
+}
+.brand-name { font: 600 18px/1 var(--display); letter-spacing: -0.01em; }
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font: 500 12.5px/1 var(--sans);
+  color: var(--text);
+  background: rgba(45, 212, 191, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.32);
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.18);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .status-dot { animation: pulse 2.4s ease-in-out infinite; }
+}
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.18); }
+  50% { box-shadow: 0 0 0 6px rgba(45, 212, 191, 0.05); }
+}
+.eyebrow {
+  margin: 0 0 14px;
+  font: 600 11.5px/1 var(--sans);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent-soft);
+}
+.hero { max-width: 760px; margin-bottom: 34px; }
+h1 {
+  margin: 0 0 16px;
+  font: 700 clamp(40px, 7vw, 68px)/1.02 var(--display);
+  letter-spacing: -0.035em;
+  color: var(--text);
+}
+.h1-dot { color: var(--accent); }
+.lede { margin: 0; max-width: 56ch; color: var(--muted); font-size: 16.5px; line-height: 1.6; }
+.panel {
+  background: linear-gradient(180deg, rgba(22, 25, 32, 0.96), rgba(13, 16, 22, 0.96));
+  border: 1px solid var(--stroke);
+  border-radius: 26px;
+  overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+.panel-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--stroke);
+  background: rgba(255, 255, 255, 0.015);
+}
+.traffic { display: inline-flex; gap: 6px; margin-right: 4px; }
+.traffic i { width: 9px; height: 9px; border-radius: 50%; background: var(--stroke-strong); }
+.traffic i:first-child { background: var(--accent); }
+.panel-title { font: 500 13.5px/1 var(--display); color: var(--text); }
+.panel-tag {
+  margin-left: auto;
+  padding: 5px 9px;
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  font: 500 11px/1 var(--mono);
+  color: var(--muted);
+}
+.quick {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 14px;
+  padding: 20px;
+}
+.quick-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 20px 22px;
+  border-radius: 18px;
+  background: var(--surface-3);
+  border: 1px solid var(--stroke);
+}
+.quick-primary {
+  background:
+    radial-gradient(420px 200px at 100% 0%, rgba(91, 140, 255, 0.34), transparent 70%),
+    linear-gradient(135deg, #182651, #273d7d);
+  border-color: rgba(161, 193, 254, 0.30);
+}
+.quick-label {
+  font: 600 11px/1 var(--sans);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent-soft);
+}
+.quick-primary .quick-label { color: #c5d9fd; }
+.quick-code {
+  font: 700 clamp(34px, 6vw, 46px)/1.05 var(--display);
+  letter-spacing: 0.10em;
+  color: #eeeff1;
+}
+.quick-address {
+  font: 600 clamp(21px, 3.2vw, 27px)/1.2 var(--mono);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  word-break: break-all;
+}
+.quick-note { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.quick-primary .quick-note { color: #c5d9fd; }
+.mono { font-family: var(--mono); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 11px 20px; text-align: left; border-top: 1px solid var(--stroke); vertical-align: top; }
+th { width: 30%; min-width: 150px; color: var(--muted); font-weight: 500; font-size: 13px; white-space: nowrap; }
+td code { font: 13.5px/1.5 var(--mono); color: var(--accent-soft); word-break: break-word; overflow-wrap: anywhere; }
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-top: 22px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+footer p { margin: 0; }
+footer code { font-family: var(--mono); color: var(--muted); word-break: break-word; }
+@media (max-width: 540px) {
+  main { padding: 22px 16px 36px; }
+  .topbar { margin-bottom: 38px; }
+  .quick { grid-template-columns: 1fr; padding: 14px; }
+  .quick-card { padding: 18px; }
+  tr { display: block; padding: 13px 0; border-top: 1px solid var(--stroke); }
+  th, td { display: block; padding: 0 18px; border-top: 0; }
+  th { width: auto; padding-bottom: 4px; }
+}
+"""
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PowerMote status</title>
-<style>
-  body {{ margin: 0; padding: 32px 20px; background: #0a0c10; color: #eeeff1;
-         font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }}
-  main {{ max-width: 680px; margin: 0 auto; }}
-  h1 {{ font-size: 26px; margin: 0 0 4px; }}
-  p {{ color: #adb1ba; margin: 0 0 20px; }}
-  table {{ width: 100%; border-collapse: collapse; background: #161920;
-          border: 1px solid #2b2f36; border-radius: 16px; overflow: hidden; }}
-  th, td {{ padding: 12px 16px; text-align: left; border-bottom: 1px solid #2b2f36; }}
-  tr:last-child th, tr:last-child td {{ border-bottom: 0; }}
-  th {{ width: 42%; color: #adb1ba; font-weight: 500; }}
-  code {{ font: 15px/1.4 ui-monospace, Consolas, monospace; color: #5b8cff; word-break: break-all; }}
-  footer {{ margin-top: 18px; color: #adb1ba; font-size: 14px; }}
-</style>
+<style>{css}</style>
 </head>
 <body>
+<div class="grid" aria-hidden="true"></div>
 <main>
-  <h1>PowerMote is running</h1>
-  <p>Enter these in the PowerMote app on your phone, or use the pairing code to connect without typing the token.</p>
-  <table>
-    {table_rows}
-  </table>
+  <header class="topbar">
+    <span class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M13 2 4.5 13.5H11L10 22l9-12h-6.5L13 2Z" fill="currentColor"/></svg></span>
+      <span class="brand-name">PowerMote</span>
+    </span>
+    <span class="status-pill"><span class="status-dot" aria-hidden="true"></span> Server running</span>
+  </header>
+
+  <section class="hero">
+    <p class="eyebrow">PC remote · localhost</p>
+    <h1>PowerMote is running<span class="h1-dot">.</span></h1>
+    <p class="lede">Enter these in the PowerMote app on your phone, or use the pairing code to connect without typing the token.</p>
+  </section>
+
+  <section class="panel" aria-label="Connection details">
+    <div class="panel-bar">
+      <span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="panel-title">Connect a phone</span>
+      <span class="panel-tag">API {API_VERSION}</span>
+    </div>
+
+    <div class="quick">
+      <div class="quick-card quick-primary">
+        <span class="quick-label">Pairing code</span>
+        <strong class="quick-code">{pair_code}</strong>
+        <span class="quick-note">Type this in the app to pair without typing the token.</span>
+      </div>
+      <div class="quick-card">
+        <span class="quick-label">PC address</span>
+        <strong class="quick-address">{pc_address}</strong>
+        <span class="quick-note">Port <span class="mono">{port}</span> · phone on the same Wi-Fi</span>
+      </div>
+    </div>
+
+    <table>
+      <tbody>
+{table_rows}
+      </tbody>
+    </table>
+  </section>
+
   <footer>
-    This page is only shown on this PC (127.0.0.1). {log_hint}
+    <p>This page is only shown on this PC (127.0.0.1).</p>
+    <p>{log_hint}</p>
   </footer>
 </main>
 </body>
