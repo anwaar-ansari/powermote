@@ -29,6 +29,8 @@ powermote/
 │  ├─ pc_server.py               server source (Python 3.9+)
 │  ├─ powertray.py               Windows tray icon (ctypes only)
 │  ├─ build_exe.bat              rebuild PowerMote.exe with PyInstaller
+│  ├─ setup_lock_screen.bat      keep the server reachable at the lock / sign-in screen (boot task)
+│  ├─ setup_lock_screen.ps1      installer used by setup_lock_screen.bat
 │  ├─ install_linux.sh           systemd user service (untested in CI)
 │  ├─ install_macos.sh           LaunchAgent (untested in CI)
 │  └─ test_pc_server.py          87 tests, all dry-run
@@ -58,6 +60,17 @@ pc\setup_pc.bat tailscale    :: allow TCP 8765 on all profiles for Tailscale + p
 ```
 
 - **Address, token, pairing code:** open **http://127.0.0.1:8765/** on the PC (localhost only), read the console from `start_server.bat`, or `pc\pc_server.log`. The status page also lists pending timers, schedules, scenes, custom buttons, upload folder, version and MAC.
+
+### Keep it reachable at the lock / sign-in screen
+
+`setup_pc.bat` starts the server when **you sign in**. To keep it reachable **before anyone signs in** too (after a reboot, at the lock / sign-in screen):
+
+1. Double-click **`pc\setup_lock_screen.bat`** once and approve the administrator prompt. It registers the Scheduled Task **PowerMote** → `PowerMote.exe --supervisor` (as SYSTEM, at startup, no time limit, restarts on failure).
+2. While nobody is signed in, the boot server answers for Sleep, Hibernate, Shut down, Restart, timers, schedules, file drop, webhooks, stats, pairing and Wake-on-LAN (it runs as SYSTEM, so no tray icon yet).
+3. As soon as you sign in, the tray app takes the port over automatically (`Handing the port over to the user-session app` in `pc_server.log`), so Lock, Send to PC, custom buttons and the tray icon work in your desktop session. If you sign out again, the boot server comes back.
+4. Remove the boot task any time with `pc\setup_lock_screen.bat remove`.
+
+While nobody is signed in there is no desktop session, so desktop-only actions (Lock, Send to PC clipboard/open link, custom GUI buttons) wait until you sign in; everything else works. The token, pairing code and app settings stay the same.
 
 ## 2. Install the app
 
@@ -206,7 +219,8 @@ Errors: `{"ok":false,"error":"…"}` with 400/401/403/404/413/429/500.
 
 - In this environment: **87 Python tests** pass; **74 Android JVM tests** pass (44 client/helpers, 4 discovery, 16 Compose UI on Robolectric, 3 widget, 6 status helpers, 1 live integration against `pc_server.py` dry-run with temp upload folder); lint 0 errors.
 - `PowerMote.exe` is rebuilt with PyInstaller 6.22.3 from the same server source; the server ran in dry-run tray mode during testing.
-- **Not exercised here:** no physical phone/emulator (APK not run on a device); real sleep/shutdown/clipboard/browser never executed by tests; WorkManager uploads were compile-checked and their HTTP layer unit-tested, but no background upload was run on a device; tray menu clicks, elevated firewall steps, Light/Pure-black themes were not visually inspected on a phone (UI tests run with the Compose runtime); webhook/Linux/macOS installers are untested on those OSes.
+- **Lock-screen boot mode:** the supervisor was exercised with a simulated "nobody signed in" run (boot server starts, user-session instance hands over the port within ~4 s, old boot child exits, killing the user instance makes the supervisor restart the boot server). `setup_lock_screen.bat` registered the `PowerMote` boot task on the development PC and the supervisor was confirmed running as SYSTEM in session 0; a full reboot was not performed in the test session. Session-0 desktop hand-off (`CreateProcessAsUser` for lock/clipboard/custom buttons when the fallback boot server is serving after a crash) is written defensively with a normal-subprocess fallback and has not been exercised on a locked desktop.
+- **Not exercised here:** no physical phone/emulator (APK not run on a device); real sleep/shutdown/clipboard/browser never executed by tests; WorkManager uploads were compile-checked and their HTTP layer unit-tested, but no background upload was run on a device; tray menu clicks, Light/Pure-black themes and the lock-screen boot path were not visually inspected on a phone/locked desktop (UI tests run with the Compose runtime); webhook/Linux/macOS installers are untested on those OSes.
 - The Wear OS tile idea is **not** included: the CMF Watch 2 Pro runs CMF OS, not Wear OS. Use the phone's Quick Settings tile, the home-screen widget, or an NFC sticker with `powermote://sleep` instead.
 
 ## Build from source

@@ -93,6 +93,8 @@ MEDIA_ACTIONS = (
 )
 ALLOWED_DELAYED = ("sleep", "hibernate", "shutdown", "restart")
 IMMEDIATE_ACTIONS = CORE_ACTIONS + MEDIA_ACTIONS
+# Actions that need the signed-in user's desktop (routed into their session when running as SYSTEM)
+INTERACTIVE_ACTIONS = {"lock", "signout", "monitoroff"} | set(MEDIA_ACTIONS)
 CANCEL_ACTION = "cancel"
 CUSTOM_ACTION = "custom"
 ACTIONS = IMMEDIATE_ACTIONS + (CANCEL_ACTION,)
@@ -106,6 +108,14 @@ def app_dir() -> Path:
 
 
 CONFIG_PATH = app_dir() / "pc_server_config.json"
+STATE_DIR = app_dir()
+HEARTBEAT_FILE = "system_child.heartbeat"
+HANDOFF_FILE = "handoff.request"
+SUPERVISOR_POLL_SECONDS = 0.8
+HANDOFF_RETRY_SECONDS = 20.0
+HEARTBEAT_FRESH_SECONDS = 6.0
+HEARTBEAT_WRITE_SECONDS = 1.0
+NO_SERVER_GRACE_SECONDS = 5.0
 _LOG_PATH: Path | None = None
 _LOG_LOCK = threading.Lock()
 
@@ -387,6 +397,301 @@ def next_occurrence(schedule: dict, now: float) -> float:
 
 
 # --------------------------------------------------------------------------
+# Lock-screen / boot support (Windows)
+#
+# PowerMote.exe --supervisor is started at boot by a Scheduled Task as SYSTEM.
+# While nobody is signed in it runs a boot server ("--system-child") so the PC
+# is reachable at the sign-in / lock screen. When a user signs in, the normal
+# user-session PowerMote (HKCU Run, tray icon) takes the port over so desktop
+# actions (lock, clipboard, open link, custom buttons) run in the user session.
+# --------------------------------------------------------------------------
+
+def _delete_file(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _write_heartbeat(path: Path) -> None:
+    try:
+        path.write_text(f"{os.getpid()} {time.time():.3f}", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _heartbeat_fresh(path: Path, max_age: float = HEARTBEAT_FRESH_SECONDS) -> bool:
+    try:
+        return time.time() - path.stat().st_mtime <= max_age
+    except OSError:
+        return False
+
+
+def _port_responding(port: int, timeout: float = 0.4) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _session_zero() -> bool:
+    """True when this process runs outside the interactive desktop (e.g. as SYSTEM)."""
+    if platform.system() != "Windows":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        session = wintypes.DWORD()
+        if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+            return False
+        return session.value == 0
+    except Exception:
+        return False
+
+
+def _wts_session_user() -> str | None:
+    """Username signed in on the active console session, or None at the sign-in screen."""
+    if platform.system() != "Windows":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32")
+        wtsapi32 = ctypes.WinDLL("wtsapi32")
+        kernel32.WTSGetActiveConsoleSessionId.restype = wintypes.DWORD
+        session = kernel32.WTSGetActiveConsoleSessionId()
+        if session == 0xFFFFFFFF:
+            return None
+        wtsapi32.WTSQuerySessionInformationW.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, ctypes.c_int,
+            ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.DWORD),
+        ]
+        wtsapi32.WTSQuerySessionInformationW.restype = wintypes.BOOL
+        wtsapi32.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+        buffer = ctypes.c_void_p()
+        bytes_returned = wintypes.DWORD(0)
+        if not wtsapi32.WTSQuerySessionInformationW(
+            None, session, 5, ctypes.byref(buffer), ctypes.byref(bytes_returned)
+        ):  # 5 = WTSUserName
+            return None
+        try:
+            name = ctypes.wstring_at(buffer.value) if buffer.value else ""
+        finally:
+            if buffer.value:
+                wtsapi32.WTSFreeMemory(buffer)
+        name = name.strip()
+        return name or None
+    except Exception:
+        return None
+
+
+def console_user_logged_in() -> bool:
+    if platform.system() != "Windows":
+        return True
+    try:
+        return _wts_session_user() is not None
+    except Exception:
+        return True
+
+
+def launch_in_interactive_session(command: list[str] | str) -> bool:
+    """From a SYSTEM/session-0 process, start [command] on the signed-in user's desktop.
+
+    Returns False when not running as SYSTEM in session 0 or when no interactive
+    user token is available; callers then fall back to a normal subprocess.
+    """
+    if platform.system() != "Windows" or not _session_zero():
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        wtsapi32 = ctypes.WinDLL("wtsapi32", use_last_error=True)
+        userenv = ctypes.WinDLL("userenv", use_last_error=True)
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        kernel32.WTSGetActiveConsoleSessionId.restype = wintypes.DWORD
+        session = kernel32.WTSGetActiveConsoleSessionId()
+        if session == 0xFFFFFFFF:
+            return False
+
+        wtsapi32.WTSQueryUserToken.argtypes = [wintypes.ULONG, ctypes.POINTER(wintypes.HANDLE)]
+        wtsapi32.WTSQueryUserToken.restype = wintypes.BOOL
+        user_token = wintypes.HANDLE()
+        if not wtsapi32.WTSQueryUserToken(session, ctypes.byref(user_token)):
+            return False
+
+        advapi32.DuplicateTokenEx.argtypes = [
+            wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+            ctypes.POINTER(wintypes.HANDLE),
+        ]
+        advapi32.DuplicateTokenEx.restype = wintypes.BOOL
+        primary = wintypes.HANDLE()
+        if not advapi32.DuplicateTokenEx(user_token, 0, None, 2, 1, ctypes.byref(primary)):
+            kernel32.CloseHandle(user_token)
+            return False
+
+        class STARTUPINFOW(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
+                ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+                ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD),
+                ("dwXCountChars", wintypes.DWORD), ("dwYCountChars", wintypes.DWORD),
+                ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
+                ("lpReserved2", ctypes.c_void_p),
+                ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE),
+            ]
+
+        class PROCESS_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+                ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD),
+            ]
+
+        userenv.CreateEnvironmentBlock.argtypes = [
+            ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.BOOL,
+        ]
+        userenv.CreateEnvironmentBlock.restype = wintypes.BOOL
+        userenv.DestroyEnvironmentBlock.argtypes = [ctypes.c_void_p]
+        env = ctypes.c_void_p()
+        have_env = bool(userenv.CreateEnvironmentBlock(ctypes.byref(env), primary, False))
+
+        startup = STARTUPINFOW()
+        startup.cb = ctypes.sizeof(STARTUPINFOW)
+        startup.lpDesktop = "winsta0\\default"
+        info = PROCESS_INFORMATION()
+        cmdline = ctypes.create_unicode_buffer(subprocess.list2cmdline(command))
+        flags = 0x08000000 | (0x00000400 if have_env else 0)  # CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
+
+        advapi32.CreateProcessAsUserW.argtypes = [
+            wintypes.HANDLE, wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
+            wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
+            ctypes.POINTER(STARTUPINFOW), ctypes.POINTER(PROCESS_INFORMATION),
+        ]
+        advapi32.CreateProcessAsUserW.restype = wintypes.BOOL
+        created = bool(
+            advapi32.CreateProcessAsUserW(
+                primary, None, cmdline, None, None, False, flags,
+                env if have_env else None, None, ctypes.byref(startup), ctypes.byref(info),
+            )
+        )
+        if created:
+            kernel32.CloseHandle(info.hThread)
+            kernel32.CloseHandle(info.hProcess)
+        if have_env:
+            userenv.DestroyEnvironmentBlock(env)
+        kernel32.CloseHandle(primary)
+        kernel32.CloseHandle(user_token)
+        return created
+    except Exception:
+        return False
+
+
+def _self_command(extra: list[str]) -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable, *extra]
+    return [sys.executable, str(Path(__file__).resolve()), *extra]
+
+
+def run_supervisor(args) -> int:
+    """Boot-time manager, started as SYSTEM by the Scheduled Task "PowerMote"."""
+    if platform.system() != "Windows":
+        log("Supervisor mode is only needed on Windows.")
+        return 1
+    forced_no_user = os.environ.get("POWERMOTE_SUPERVISOR_TEST_NO_USER") == "1"
+    heartbeat = STATE_DIR / HEARTBEAT_FILE
+    handoff = STATE_DIR / HANDOFF_FILE
+    child: subprocess.Popen | None = None
+    no_server_since: float | None = None
+    log(f"Supervisor started (pid {os.getpid()}).")
+
+    def child_args() -> list[str]:
+        extra = ["--quiet", "--no-tray", "--system-child", "--port", str(args.port)]
+        if args.config:
+            extra += ["--config", args.config]
+        if args.token:
+            extra += ["--token", args.token]
+        if args.mac:
+            extra += ["--mac", args.mac]
+        if args.dry_run:
+            extra += ["--dry-run"]
+        if args.log_file:
+            extra += ["--log-file", args.log_file]
+        if args.tls_cert and args.tls_key:
+            extra += ["--tls-cert", args.tls_cert, "--tls-key", args.tls_key]
+        return extra
+
+    def start_child() -> subprocess.Popen | None:
+        _delete_file(heartbeat)
+        try:
+            proc = subprocess.Popen(
+                _self_command(child_args()),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            log(f"Started the boot-time server (pid {proc.pid}).")
+            return proc
+        except OSError as exc:
+            log(f"Could not start the boot-time server: {exc}")
+            return None
+
+    def stop_child(proc: subprocess.Popen | None) -> None:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        _delete_file(heartbeat)
+
+    try:
+        while True:
+            child_alive = child is not None and child.poll() is None
+            if child is not None and not child_alive:
+                child = None
+                _delete_file(heartbeat)
+
+            if child_alive and handoff.exists():
+                log("Handing the port over to the user-session app.")
+                stop_child(child)
+                child = None
+                no_server_since = None
+                time.sleep(0.6)
+                continue
+
+            user_present = (not forced_no_user) and console_user_logged_in()
+            if child is None:
+                if not user_present:
+                    if not _port_responding(args.port):
+                        child = start_child()
+                    no_server_since = None
+                elif _port_responding(args.port):
+                    no_server_since = None
+                else:
+                    if no_server_since is None:
+                        no_server_since = time.time()
+                    elif time.time() - no_server_since >= NO_SERVER_GRACE_SECONDS and not handoff.exists():
+                        log("No user-session server is answering; starting the boot-time server.")
+                        child = start_child()
+                        no_server_since = None
+            time.sleep(SUPERVISOR_POLL_SECONDS)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_child(child)
+        _delete_file(heartbeat)
+        log("Supervisor stopped.")
+    return 0
+
+
+# --------------------------------------------------------------------------
 # Clipboard, URL opening, uploads and PC stats
 # --------------------------------------------------------------------------
 
@@ -431,6 +736,9 @@ def unique_upload_path(directory: Path, name: str) -> Path:
 
 def open_url(url: str) -> tuple[bool, str]:
     system = platform.system()
+    if system == "Windows" and _session_zero():
+        if launch_in_interactive_session(["rundll32.exe", "url.dll,FileProtocolHandler", url]):
+            return True, ""
     try:
         if system == "Windows":
             subprocess.Popen(["rundll32.exe", "url.dll,FileProtocolHandler", url])
@@ -446,6 +754,19 @@ def open_url(url: str) -> tuple[bool, str]:
 def set_clipboard(text: str) -> tuple[bool, str]:
     system = platform.system()
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if system == "Windows" else 0
+    if system == "Windows" and _session_zero():
+        # A SYSTEM process has its own clipboard: set it via PowerShell in the user's desktop.
+        import base64
+
+        encoded = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        script = (
+            "Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString("
+            f"[Convert]::FromBase64String('{encoded}')))"
+        )
+        if launch_in_interactive_session(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script]
+        ):
+            return True, ""
     try:
         if system == "Windows":
             command = [
@@ -470,11 +791,14 @@ def set_clipboard(text: str) -> tuple[bool, str]:
 def collect_stats(server: "PowerServer") -> dict:
     """A snapshot of the PC for the app's status card. All fields except ok are best-effort."""
     now = time.time()
+    username = os.environ.get("USERNAME") or os.environ.get("USER") or ""
+    if platform.system() == "Windows" and username.upper() in ("", "SYSTEM", "LOCAL SERVICE", "NETWORK SERVICE"):
+        username = _wts_session_user() or username
     data: dict = {
         "ok": True,
         "hostname": socket.gethostname(),
         "os": f"{platform.system()} {platform.release()}",
-        "user": os.environ.get("USERNAME") or os.environ.get("USER") or "",
+        "user": username,
         "lastAction": server.last_action,
     }
     if platform.system() == "Linux":
@@ -742,7 +1066,8 @@ def build_cancel_command() -> list[str] | None:
 
 class PowerServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # On Windows SO_REUSEADDR would let a second server bind the same port next to the first.
+    allow_reuse_address = platform.system() != "Windows"
 
     def __init__(
         self,
@@ -965,6 +1290,17 @@ class PowerServer(ThreadingHTTPServer):
             text = " ".join(command) if isinstance(command, (list, tuple)) else str(command)
             log(f"[dry-run] Would run: {text}")
             return
+
+        # Boot-time server runs as SYSTEM in session 0: run desktop commands in the user's session.
+        if _session_zero():
+            if isinstance(command, str):
+                if launch_in_interactive_session(["cmd.exe", "/c", command]):
+                    log(f"Ran '{name}' for {client_ip} (in the user session).")
+                    return
+            elif action in INTERACTIVE_ACTIONS:
+                if launch_in_interactive_session(command):
+                    log(f"Ran '{name}' for {client_ip} (in the user session).")
+                    return
 
         kwargs: dict = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         if platform.system() == "Windows":
@@ -1655,6 +1991,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tls-key", help="PEM private key for --tls-cert")
     parser.add_argument("--tray", action="store_true", help="Windows: show a notification-area icon (status page, log, Exit)")
     parser.add_argument("--no-tray", action="store_true", help="Windows: never show the tray icon")
+    parser.add_argument("--supervisor", action="store_true", help=argparse.SUPPRESS)  # boot-time manager (SYSTEM task)
+    parser.add_argument("--system-child", action="store_true", help=argparse.SUPPRESS)  # server started by --supervisor
     args = parser.parse_args(raw_argv)
 
     if not 1 <= args.port <= 65535:
@@ -1665,12 +2003,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.config:
         CONFIG_PATH = Path(args.config).expanduser().resolve()
 
+    if args.supervisor:
+        args.quiet = True
+        args.no_tray = True
     quiet = args.quiet or sys.stdout is None
     log_file = args.log_file
     if log_file is None and quiet:
         log_file = str(app_dir() / "pc_server.log")
     if log_file:
         set_log_file(Path(log_file).expanduser().resolve())
+
+    if args.supervisor:
+        return run_supervisor(args)
 
     token, token_created = resolve_token(args.token)
 
@@ -1680,18 +2024,57 @@ def main(argv: list[str] | None = None) -> int:
         or detect_mac(primary_address())
     )
 
+    heartbeat_file = STATE_DIR / HEARTBEAT_FILE
+    handoff_file = STATE_DIR / HANDOFF_FILE
+
+    def make_server() -> PowerServer:
+        return PowerServer(("0.0.0.0", args.port), token, args.dry_run, mac=mac)
+
+    server: PowerServer | None = None
+    wrote_handoff = False
     try:
-        server = PowerServer(("0.0.0.0", args.port), token, args.dry_run, mac=mac)
+        server = make_server()
     except OSError as exc:
-        message = (
-            f"Could not listen on port {args.port}: {exc}\n"
-            f"Is another copy already running? Try a different port: --port {args.port + 1}"
-        )
-        if quiet:
-            log(message)
-        else:
-            print(message, file=sys.stderr)
-        return 1
+        if not args.system_child:
+            # A heartbeat that appears within a few seconds means the boot-time (SYSTEM) server
+            # is starting or owns the port. Ask the supervisor to hand the port over to this
+            # user-session instance, then retry until it is released.
+            for _ in range(12):
+                if _heartbeat_fresh(heartbeat_file):
+                    break
+                time.sleep(0.25)
+        if not args.system_child and _heartbeat_fresh(heartbeat_file):
+            try:
+                handoff_file.write_text(f"{os.getpid()} {time.time():.3f}", encoding="utf-8")
+                wrote_handoff = True
+            except OSError:
+                pass
+            if not quiet:
+                print("Waiting for the lock-screen server to hand over the port...", flush=True)
+            deadline = time.time() + HANDOFF_RETRY_SECONDS
+            while time.time() < deadline and server is None:
+                time.sleep(0.25)
+                try:
+                    server = make_server()
+                except OSError:
+                    continue
+            if wrote_handoff:
+                _delete_file(handoff_file)
+        if server is None:
+            message = (
+                f"Could not listen on port {args.port}: {exc}\n"
+                f"Is another copy already running? Try a different port: --port {args.port + 1}"
+            )
+            if quiet:
+                log(message)
+            else:
+                print(message, file=sys.stderr)
+            return 1
+        if wrote_handoff:
+            if quiet:
+                log("Took over the port from the lock-screen server.")
+            else:
+                print("Took over from the lock-screen server.", flush=True)
 
     scheme = "http"
     if args.tls_cert and args.tls_key:
@@ -1708,6 +2091,22 @@ def main(argv: list[str] | None = None) -> int:
             server.server_close()
             return 1
         scheme = "https"
+
+    # Boot-time server: publish a heartbeat so a later user-session instance can ask for the port.
+    child_heartbeat_stop = threading.Event()
+    if args.system_child:
+        _write_heartbeat(heartbeat_file)
+
+        def _heartbeat_loop() -> None:
+            while not child_heartbeat_stop.wait(HEARTBEAT_WRITE_SECONDS):
+                _write_heartbeat(heartbeat_file)
+
+        threading.Thread(target=_heartbeat_loop, daemon=True, name="powermote-heartbeat").start()
+
+    def stop_heartbeat() -> None:
+        child_heartbeat_stop.set()
+        if args.system_child:
+            _delete_file(heartbeat_file)
 
     stop_event = threading.Event()
     scheduler_stop = threading.Event()
@@ -1778,6 +2177,7 @@ def main(argv: list[str] | None = None) -> int:
                 log(f"Tray stopped with an error: {exc}")
             finally:
                 stop_services(stop_server=True)
+                stop_heartbeat()
                 server_thread.join(timeout=4)
                 try:
                     server.server_close()
@@ -1795,6 +2195,7 @@ def main(argv: list[str] | None = None) -> int:
             log("Stopped.")
     finally:
         stop_services(stop_server=False)
+        stop_heartbeat()
         try:
             server.server_close()
         except OSError:

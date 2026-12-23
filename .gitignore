@@ -25,6 +25,10 @@ pc/PowerMote.exe
 # ---- Secrets and local state (never commit) ----
 pc/pc_server_config.json
 pc/pc_server.log
+pc/system_child.heartbeat
+pc/handoff.request
+pc/lock_screen_result.txt
+pc/clipboard.tmp
 *.log
 *.jks
 *.keystore
