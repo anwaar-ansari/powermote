@@ -128,7 +128,7 @@ class PcServerIntegrationTest {
             assertTrue("status page should list the schedule", statusPage.contains("Nightly"))
             assertTrue("status page should list the scene", statusPage.contains("Movie night"))
             assertTrue("status page should show the server version", statusPage.contains("1.4"))
-            val pairCode = Regex("Pairing code</th><td><code>(\\d{6})</code>").find(statusPage)?.groupValues?.get(1)
+            val pairCode = Regex("<strong class=\"quick-code\">(\\d{6})</strong>").find(statusPage)?.groupValues?.get(1)
             assertNotNull("pairing code not found on the status page", pairCode)
 
             val badPair = PcClient.pair("127.0.0.1", port, if (pairCode == "000000") "000001" else "000000")
