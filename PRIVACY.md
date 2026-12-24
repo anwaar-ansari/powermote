@@ -1,6 +1,6 @@
 # Privacy policy — PowerMote
 
-_Last updated: 23 December 2026_
+_Last updated: 24 December 2026_
 
 PowerMote is a local-first remote control for your own computer. **The
 developer does not collect, receive, sell or share any personal data.**
@@ -15,8 +15,10 @@ Kept in the app's private storage on your device only:
 - the last known names of your custom PC buttons and scenes;
 - your preferences (theme, "Ask before Sleep", last widget status text).
 
-Clearing the app's data or uninstalling removes them. The token is not
-currently encrypted with Android Keystore (see SECURITY.md).
+Clearing the app's data or uninstalling removes them. Android cloud backup and
+device-to-device transfer are disabled for the app's preferences, so the token
+is not copied into backups. The token is not currently encrypted with Android
+Keystore (see SECURITY.md).
 
 ## Data the app sends, and where
 
@@ -37,6 +39,11 @@ Nothing is routed through a server run by the developer.
 - `pc_server_config.json` — your token, optional webhook key, optional custom
   commands, scenes and schedules (created by you / the server on your PC);
 - `pc_server.log` — local log of actions and connecting client IP addresses;
+- `pending_action.json` and `scheduler_state.json` — local bookkeeping for a
+  pending timer, skipped occurrences and already-run schedules (so they survive
+  a sign-in hand-off or restart); the pending file includes the client address
+  only so the log line keeps its source;
+- optional lock-screen state files (`system_child.heartbeat`, `handoff.request`);
 - uploaded files in the upload folder.
 
 You control these files and can delete them at any time.

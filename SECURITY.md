@@ -36,7 +36,8 @@ Only the latest `main` and the latest release are supported.
   `127.0.0.1`. LAN discovery is a UDP broadcast reply on port 8766.
 - **Secrets at rest are not hardened yet.** The token is stored in the app's
   private SharedPreferences, not in Android Keystore, and there is no app lock
-  or biometric gate. Treat a rooted/compromised phone as having the token.
+  or biometric gate. Android backup and device transfer are disabled for the
+  app (see `PRIVACY.md`). Treat a rooted/compromised phone as having the token.
 - **Release artifacts are not signed with a paid certificate.** The APK is
   debug-signed and `PowerMote.exe` is an unsigned PyInstaller build; verify
   checksums from the release page. Do not run released binaries where you
@@ -47,4 +48,5 @@ Only the latest `main` and the latest release are supported.
 `pc_server_config.json`, logs, signing keys, keystores, local properties or
 tokens. They are listed in `.gitignore`; if a secret was ever committed or
 shared, rotate it (delete the config file on the PC to generate a new token,
-and change `webhookKey`).
+and change `webhookKey`). Local server state (`pending_action.json`,
+`scheduler_state.json`, heartbeat / hand-off files) is ignored too.

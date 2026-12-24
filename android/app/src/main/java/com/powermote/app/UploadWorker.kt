@@ -77,12 +77,17 @@ class UploadWorker(appContext: Context, params: WorkerParameters) : CoroutineWor
                         delay(250)
                     }
                 }
-                val result = input.use { stream ->
-                    PcClient.uploadStream(target, name, stream, length) { sent, total ->
-                        percent.set(if (total > 0) ((sent * 100) / total).toInt().coerceIn(0, 100) else 0)
+                val result = try {
+                    input.use { stream ->
+                        PcClient.uploadStream(target, name, stream, length) { sent, total ->
+                            percent.set(if (total > 0) ((sent * 100) / total).toInt().coerceIn(0, 100) else 0)
+                        }
                     }
+                } finally {
+                    // Always stop the progress loop: if the upload throws, this child
+                    // coroutine would otherwise keep the worker alive forever.
+                    progressJob.cancel()
                 }
-                progressJob.cancel()
 
                 when (result) {
                     is PcResult.Ok -> {

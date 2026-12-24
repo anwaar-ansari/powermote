@@ -85,15 +85,21 @@ class CancelTimerReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         Thread {
             val target = SettingsStore(appContext).load()
+            var dismissed = false
             val message = if (!target.isValid) {
+                dismissed = true
                 "Open PowerMote and connect your PC first."
             } else {
                 when (val result = PcClient.cancelPending(target)) {
-                    is PcResult.Ok -> "Scheduled action cancelled."
+                    is PcResult.Ok -> {
+                        dismissed = true
+                        "Scheduled action cancelled."
+                    }
+                    // Could not reach the PC: keep the notification so the timer is still visible and retryable.
                     is PcResult.Error -> result.message
                 }
             }
-            TimerNotifier.cancel(appContext)
+            if (dismissed) TimerNotifier.cancel(appContext)
             pendingResult.finish()
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()

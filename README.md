@@ -20,7 +20,7 @@ Control your Windows PC from an Android phone on the same Wi-Fi — or from anyw
 
 ```
 powermote/
-├─ dist\PowerMote-debug.apk      locally built APK (published copies live under Releases)
+├─ dist\PowerMote-android-1.4-debug.apk  locally built APK (published copies live under Releases)
 ├─ PRIVACY.md  SECURITY.md  CONTRIBUTING.md  LICENSE
 ├─ pc\
 │  ├─ PowerMote.exe              standalone server + tray icon (no Python needed)
@@ -33,7 +33,7 @@ powermote/
 │  ├─ setup_lock_screen.ps1      installer used by setup_lock_screen.bat
 │  ├─ install_linux.sh           systemd user service (untested in CI)
 │  ├─ install_macos.sh           LaunchAgent (untested in CI)
-│  └─ test_pc_server.py          87 tests, all dry-run
+│  └─ test_pc_server.py          93 tests, all dry-run
 └─ android\                      Android app source (Kotlin + Jetpack Compose)
    ├─ DESIGN.md                  design tokens, type scale and component rules
    ├─ licenses\                  SIL OFL texts for Space Grotesk and Inter
@@ -42,9 +42,9 @@ powermote/
 
 ## Design
 
-The UI follows **`android/DESIGN.md`**: dark tokens (`#0A0C10` background, `#161920` surface, `#5B8CFF` primary, `#FF9763` warm accent, semantic Sleep/Shut down/Restart/Lock gradients), plus **Light** and **Pure black** palettes, **Space Grotesk** headings with **Inter** body text (SIL OFL, bundled), a minor-third type scale, and 28 dp command cards with a PC status card on top. Widgets, tiles, the launcher icon and the web status page use the same tokens.
+The UI follows **`android/DESIGN.md`**: dark tokens (`#0A0C10` background, `#161920` surface, `#5B8CFF` primary, `#FF9763` warm accent, semantic Sleep/Shut down/Restart/Lock gradients), plus **Light** and **Pure black** palettes, **Space Grotesk** headings with **Inter** body text (SIL OFL, bundled), a minor-third type scale, a PC hero deck with a live stat band, a numbered command bento led by Sleep, a blueprint-grid backdrop and a ghost-numeral onboarding stage. Widgets, tiles, the launcher icon and the web status page use the same tokens.
 
-Direction assembled with [Made Good Designs](https://madegooddesigns.com)' free tools (Color Palette Generator, Color Scale Generator, Space Grotesk font pairing, Type Scale Generator, Contrast Checker, DESIGN.md Generator). All text/icon pairs pass WCAG AA; ratios are in `android/DESIGN.md`.
+The base design system was assembled with [Made Good Designs](https://madegooddesigns.com)' free tools (Color Palette Generator, Color Scale Generator, Space Grotesk font pairing, Type Scale Generator, Contrast Checker, DESIGN.md Generator). The 2026 redesign took composition references from [Inspo](https://inspomcp.dev) and [Frontpages](https://frontpages.dev) (see `android/DESIGN.md`); palette and typefaces are unchanged. All text/icon pairs pass WCAG AA; ratios are in `android/DESIGN.md`.
 
 ## 1. Set up the PC (one time)
 
@@ -70,7 +70,7 @@ pc\setup_pc.bat tailscale    :: allow TCP 8765 on all profiles for Tailscale + p
 3. As soon as you sign in, the tray app takes the port over automatically (`Handing the port over to the user-session app` in `pc_server.log`), so Lock, Send to PC, custom buttons and the tray icon work in your desktop session. If you sign out again, the boot server comes back.
 4. Remove the boot task any time with `pc\setup_lock_screen.bat remove`.
 
-While nobody is signed in there is no desktop session, so desktop-only actions (Lock, Send to PC clipboard/open link, custom GUI buttons) wait until you sign in; everything else works. The token, pairing code and app settings stay the same.
+While nobody is signed in there is no desktop session, so desktop-only actions (Lock, Send to PC clipboard/open link, custom GUI buttons) wait until you sign in; everything else works. The token, pairing code and app settings stay the same. A pending timer and **Skip next** carry over when the tray app takes the port over, and a schedule that already fired does not run twice.
 
 ## 2. Install the app
 
@@ -89,8 +89,8 @@ Settings also has a **Connection doctor**: one tap checks the address, ping late
 
 ## 4. What's in the app
 
-- **PC status card:** PC name, address (plus battery and uptime while online), Online/Offline pill and refresh.
-- **Main buttons:** Sleep, Shut down, Restart, Lock — each confirms first.
+- **PC hero deck:** PC name in display type, address (plus a live Battery / Uptime / Schedules band while online), Online/Offline pill, signal arcs and refresh.
+- **Main buttons (bento):** featured **Sleep** tile beside **Lock**, with **Shut down** and **Restart** below — each confirms first.
 - **Tools row (scrolls sideways):**
   - **Timer** — Sleep, Hibernate, Shut down or Restart after 15 / 30 / 60 / 120 min. The pending banner counts down live, and a notification counts down with a **Cancel** button (Android 13+ asks for notification permission once).
   - **Wake PC** — Wake-on-LAN (shown once the MAC is known).
@@ -105,7 +105,7 @@ Settings also has a **Connection doctor**: one tap checks the address, ping late
 - **Appearance** (settings): System / Light / Dark / Pure black.
 - **Ask before Sleep** (settings): off = Sleep sends immediately, other actions still confirm.
 - **Quick Settings tiles:** **Sleep PC**, **Lock PC**, and a **smart PowerMote tile** that pings the PC and becomes **Sleep PC** when online or **Wake PC** when offline.
-- **Widgets:** 2×1 (Sleep, Shut down) and 2×2 (Sleep, Shut down, Restart, Lock), both with a live status line (`Online · 87% charging · up 2d 4h`) refreshed when the app pings and every 30 minutes.
+- **Widgets:** 2×1 (Sleep, Shut down) and 2×2 (Sleep, Shut down, Restart, Lock), both with a live status line (`Online · 87% charging · up 2d 4h`) refreshed when the app pings and every 30 minutes. Taps send that action right away (from the unlocked home screen).
 - **Deep links / automation:** `powermote://sleep`, `…/shutdown`, `…/restart`, `…/hibernate`, `…/lock`, `…/signout`, `…/monitoroff`, `…/timer`, `…/wake` — each opens the matching confirmation/timer dialog (never silent). Works from Tasker/MacroDroid, QR codes or an NFC sticker (`powermote://sleep` programmed with any NFC writer app).
 
 ## 5. Remote access: Tailscale, HTTPS, tunnels
@@ -164,8 +164,8 @@ GET https://<your-tunnel>/webhook?key=<webhookKey>&action=cancel
 
 - `commands`, `scenes`, `schedules` and `webhookKey` are re-read on every use — **no server restart needed**.
 - **commands:** up to 24 named buttons (≤ 40 chars), run via `cmd.exe` on the PC; the phone can only request them by name.
-- **scenes:** up to 12; each has 1–10 action steps from the supported action list (including media/volume wires and custom? no — built-in actions only). Steps run 0.7 s apart after the confirmation dialog. Unknown/invalid steps are skipped when the config loads.
-- **schedules:** up to 20; `at` HH:MM local, `days` = `daily` / `weekdays` / `weekends` / list like `["mon","wed","fri"]`. Missed by > 2 min = skipped; **Skip next** postpones one occurrence.
+- **scenes:** up to 12; each has 1–10 action steps from the built-in action list (power, media and volume actions; custom commands are not allowed inside scenes). Steps run 0.7 s apart after the confirmation dialog. Unknown/invalid steps are skipped when the config loads.
+- **schedules:** up to 20; `at` HH:MM local, `days` = `daily` / `weekdays` / `weekends` / list like `["mon","wed","fri"]`. Missed by > 2 min = skipped; **Skip next** postpones one occurrence. Fired runs and skips are remembered in `scheduler_state.json` so they survive the boot→login hand-off and restarts.
 - `uploadDir` default `Downloads\PowerMote`; `mac` overrides Wake-on-LAN detection.
 
 ## Protocol (API version 3, server 1.4)
@@ -194,8 +194,8 @@ Errors: `{"ok":false,"error":"…"}` with 400/401/403/404/413/429/500.
 - LAN traffic is plain **HTTP**; token in `X-Auth-Token`. Use only trusted networks, or Tailscale / HTTPS. Never port-forward 8765 directly.
 - Token compared in constant time; wrong token = 0.5 s delay. Pairing code: random 6 digits per run, 5 wrong tries → 10 min lockout. Webhook key: separate from token, query param — use a long random key and HTTPS only.
 - Uploads: sanitized filenames, 200 MB cap, `Downloads\PowerMote` (or `uploadDir`). `/open` only http/https. Scenes/commands only run what the PC's own config defines.
-- App components: widget action receiver and notification-cancel receiver are **not exported**; tiles require `BIND_QUICK_SETTINGS_TILE`; background uploads run as a `dataSync` foreground service via WorkManager. Share target and deep links only prefill dialogs; every power action still confirms (except Sleep when *Ask before Sleep* is off) and scenes confirm once.
-- The token is kept in private SharedPreferences (not Keystore-encrypted; app lock not implemented).
+- App components: widget action receiver and notification-cancel receiver are **not exported**; tiles require `BIND_QUICK_SETTINGS_TILE`; background uploads run as a `dataSync` foreground service via WorkManager. In-app buttons, deep links, shortcuts and scenes confirm first (except Sleep when *Ask before Sleep* is off). Widgets and Quick Settings tiles are explicit one-tap controls and act immediately, and scenes confirm once.
+- The token is kept in private SharedPreferences (not Keystore-encrypted; app lock not implemented). Android cloud backup and device transfer are disabled for the app's preferences, so the token is not copied into backups.
 
 ## Troubleshooting
 
@@ -217,10 +217,10 @@ Errors: `{"ok":false,"error":"…"}` with 400/401/403/404/413/429/500.
 
 **Beta.** Feedback and bug reports are welcome via GitHub Issues; see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
-- In this environment: **87 Python tests** pass; **74 Android JVM tests** pass (44 client/helpers, 4 discovery, 16 Compose UI on Robolectric, 3 widget, 6 status helpers, 1 live integration against `pc_server.py` dry-run with temp upload folder); lint 0 errors.
+- In this environment: **93 Python tests** pass; **74 Android JVM tests** pass (44 client/helpers, 4 discovery, 16 Compose UI on Robolectric, 3 widget, 6 status helpers, 1 live integration against `pc_server.py` dry-run with temp upload folder); lint 0 errors.
 - `PowerMote.exe` is rebuilt with PyInstaller 6.22.3 from the same server source; the server ran in dry-run tray mode during testing.
-- **Lock-screen boot mode:** the supervisor was exercised with a simulated "nobody signed in" run (boot server starts, user-session instance hands over the port within ~4 s, old boot child exits, killing the user instance makes the supervisor restart the boot server). `setup_lock_screen.bat` registered the `PowerMote` boot task on the development PC and the supervisor was confirmed running as SYSTEM in session 0; a full reboot was not performed in the test session. Session-0 desktop hand-off (`CreateProcessAsUser` for lock/clipboard/custom buttons when the fallback boot server is serving after a crash) is written defensively with a normal-subprocess fallback and has not been exercised on a locked desktop.
-- **Not exercised here:** no physical phone/emulator (APK not run on a device); real sleep/shutdown/clipboard/browser never executed by tests; WorkManager uploads were compile-checked and their HTTP layer unit-tested, but no background upload was run on a device; tray menu clicks, Light/Pure-black themes and the lock-screen boot path were not visually inspected on a phone/locked desktop (UI tests run with the Compose runtime); webhook/Linux/macOS installers are untested on those OSes.
+- **Lock-screen boot mode:** the supervisor was exercised with a simulated "nobody signed in" run (boot server starts, user-session instance hands over the port within ~4 s, old boot child exits, killing the user instance makes the supervisor restart the boot server). `setup_lock_screen.bat` registered the `PowerMote` boot task on the development PC and the supervisor was confirmed running as SYSTEM in session 0; a full reboot was not performed in the test session. Pending timers, `Skip next` and fired-schedule bookkeeping are persisted in `pending_action.json` / `scheduler_state.json` so they survive the boot→login hand-off (covered by Python tests); the supervisor clears stale hand-off files. Session-0 desktop hand-off (`CreateProcessAsUser` for lock/clipboard/custom buttons when the fallback boot server is serving after a crash) uses a `MAXIMUM_ALLOWED` duplicated user token with a normal-subprocess fallback and has not been exercised on a locked desktop.
+- **Not exercised here:** no physical phone/emulator (APK not run on a device); real sleep/shutdown/clipboard/browser never executed by tests; WorkManager uploads were compile-checked and their HTTP layer unit-tested, but no background upload was run on a device; tray menu clicks, Light/Pure-black themes, and the lock-screen boot path were not visually inspected on a phone/locked desktop (UI tests run with the Compose runtime; Home/Onboarding/Settings were rendered under Robolectric for the redesign); webhook/Linux/macOS installers are untested on those OSes. `setup_pc.bat` was syntax-reviewed after fixing its hidden-start step but not re-run end-to-end on a fresh PC.
 - The Wear OS tile idea is **not** included: the CMF Watch 2 Pro runs CMF OS, not Wear OS. Use the phone's Quick Settings tile, the home-screen widget, or an NFC sticker with `powermote://sleep` instead.
 
 ## Build from source
@@ -234,6 +234,6 @@ cd android
 .\gradlew.bat lintDebug
 
 cd ..\pc
-python -m unittest -v test_pc_server   # 87 tests, dry-run only
+python -m unittest -v test_pc_server   # 93 tests, dry-run only
 .\build_exe.bat                        # rebuild PowerMote.exe
 ```

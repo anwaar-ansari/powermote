@@ -149,9 +149,12 @@ if errorlevel 1 (
     call :firewall_remove_inline
 )
 :fw_done
+rem Also remove the optional boot-time lock-screen task when this runs elevated.
+schtasks /Delete /TN "PowerMote" /F >nul 2>&1
 echo [OK] Firewall rules are gone.
 echo.
-echo The background server keeps running until you sign out or end pythonw.exe in Task Manager.
+echo The background server keeps running until you sign out or end PowerMote.exe / pythonw.exe in Task Manager.
+echo If the lock-screen boot task was installed, remove it with: setup_lock_screen.bat remove
 echo.
 pause
 exit /b 0
@@ -206,15 +209,19 @@ exit /b %errorlevel%
 :start_hidden
 if exist "%EXE%" goto :start_hidden_binary
 if defined PYTHONW_EXE goto :start_hidden_exe
-powershell -NoProfile -Command "Start-Process -FilePath 'pyw' -ArgumentList @('-3',$env:SCRIPT,'--quiet') -WindowStyle Hidden -ErrorAction SilentlyContinue; if (-not $?) { Start-Process -FilePath 'py' -ArgumentList @('-3',$env:SCRIPT,'--quiet') -WindowStyle Hidden }" >nul 2>&1
+set "PM_SCRIPT=%SCRIPT%"
+powershell -NoProfile -Command "Start-Process -FilePath 'pyw' -ArgumentList @('-3',$env:PM_SCRIPT,'--quiet') -WindowStyle Hidden -ErrorAction SilentlyContinue; if (-not $?) { Start-Process -FilePath 'py' -ArgumentList @('-3',$env:PM_SCRIPT,'--quiet') -WindowStyle Hidden }" >nul 2>&1
 exit /b 0
 
 :start_hidden_exe
-powershell -NoProfile -Command "Start-Process -FilePath $env:PYTHONW_EXE -ArgumentList @($env:SCRIPT,'--quiet') -WindowStyle Hidden" >nul 2>&1
+set "PM_PYW=%PYTHONW_EXE%"
+set "PM_SCRIPT=%SCRIPT%"
+powershell -NoProfile -Command "Start-Process -FilePath $env:PM_PYW -ArgumentList @($env:PM_SCRIPT,'--quiet') -WindowStyle Hidden" >nul 2>&1
 exit /b 0
 
 :start_hidden_binary
-powershell -NoProfile -Command "Start-Process -FilePath $env:EXE -ArgumentList @('--quiet','--tray') -WindowStyle Hidden" >nul 2>&1
+set "PM_EXE=%EXE%"
+powershell -NoProfile -Command "Start-Process -FilePath $env:PM_EXE -ArgumentList @('--quiet','--tray') -WindowStyle Hidden" >nul 2>&1
 exit /b 0
 
 :is_admin
@@ -260,6 +267,7 @@ exit /b 0
 netsh advfirewall firewall delete rule name="%FW_RULE%" >nul 2>&1
 netsh advfirewall firewall delete rule name="%FW_DISC_RULE%" >nul 2>&1
 netsh advfirewall firewall delete rule name="%FW_VPN_RULE%" >nul 2>&1
+schtasks /Delete /TN "PowerMote" /F >nul 2>&1
 exit /b 0
 
 :ensure_vpn_rule

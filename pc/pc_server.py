@@ -111,6 +111,9 @@ CONFIG_PATH = app_dir() / "pc_server_config.json"
 STATE_DIR = app_dir()
 HEARTBEAT_FILE = "system_child.heartbeat"
 HANDOFF_FILE = "handoff.request"
+PENDING_STATE_FILE = "pending_action.json"
+SCHEDULER_STATE_FILE = "scheduler_state.json"
+PENDING_RESTORE_GRACE_SECONDS = 120.0
 SUPERVISOR_POLL_SECONDS = 0.8
 HANDOFF_RETRY_SECONDS = 20.0
 HEARTBEAT_FRESH_SECONDS = 6.0
@@ -420,6 +423,16 @@ def _write_heartbeat(path: Path) -> None:
         pass
 
 
+def _atomic_write_json(path: Path, payload: object) -> None:
+    """Write small state files atomically so a handoff or crash never leaves half a file."""
+    try:
+        temp = path.with_name(path.name + ".tmp")
+        temp.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(temp, path)
+    except OSError:
+        pass
+
+
 def _heartbeat_fresh(path: Path, max_age: float = HEARTBEAT_FRESH_SECONDS) -> bool:
     try:
         return time.time() - path.stat().st_mtime <= max_age
@@ -527,15 +540,30 @@ def launch_in_interactive_session(command: list[str] | str) -> bool:
         if not wtsapi32.WTSQueryUserToken(session, ctypes.byref(user_token)):
             return False
 
+        MAXIMUM_ALLOWED = 0x02000000
+        token_session_id = 12
         advapi32.DuplicateTokenEx.argtypes = [
             wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
             ctypes.POINTER(wintypes.HANDLE),
         ]
         advapi32.DuplicateTokenEx.restype = wintypes.BOOL
         primary = wintypes.HANDLE()
-        if not advapi32.DuplicateTokenEx(user_token, 0, None, 2, 1, ctypes.byref(primary)):
+        if not advapi32.DuplicateTokenEx(user_token, MAXIMUM_ALLOWED, None, 2, 1, ctypes.byref(primary)):
             kernel32.CloseHandle(user_token)
             return False
+
+        # Best effort: make sure the duplicated token belongs to the console session.
+        try:
+            advapi32.SetTokenInformation.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+            ]
+            advapi32.SetTokenInformation.restype = wintypes.BOOL
+            session_value = wintypes.DWORD(session)
+            advapi32.SetTokenInformation(
+                primary, token_session_id, ctypes.byref(session_value), ctypes.sizeof(session_value)
+            )
+        except Exception:
+            pass
 
         class STARTUPINFOW(ctypes.Structure):
             _fields_ = [
@@ -667,6 +695,19 @@ def run_supervisor(args) -> int:
                 continue
 
             user_present = (not forced_no_user) and console_user_logged_in()
+
+            # A hand-off request left behind by a user app that crashed or was closed
+            # before taking the port must not block the boot server forever. The user
+            # app retries for HANDOFF_RETRY_SECONDS, so only much older files are stale.
+            if handoff.exists() and not child_alive:
+                try:
+                    handoff_age = time.time() - handoff.stat().st_mtime
+                except OSError:
+                    handoff_age = HANDOFF_RETRY_SECONDS + 10.0
+                if handoff_age > HANDOFF_RETRY_SECONDS + 10.0:
+                    _delete_file(handoff)
+                    log("Cleared a stale port hand-off request.")
+
             if child is None:
                 if not user_present:
                     if not _port_responding(args.port):
@@ -1093,6 +1134,7 @@ class PowerServer(ThreadingHTTPServer):
         self._pending_timer: threading.Timer | None = None
         self._pending_run_at: float | None = None
         self._pending_action: str | None = None
+        self._pending_client: str | None = None
         self._timers: list[threading.Timer] = []
 
         # Schedules and last action (shown in /stats and /ping)
@@ -1101,7 +1143,48 @@ class PowerServer(ThreadingHTTPServer):
         self._fired: dict[str, float] = {}
         self._skips: dict[str, set[float]] = {}
 
+        # State that survives a hand-off between the boot server and the tray app
+        # (or a restart): pending timers, skipped occurrences and fired schedules.
+        self._pending_state_file = STATE_DIR / PENDING_STATE_FILE
+        self._scheduler_state_file = STATE_DIR / SCHEDULER_STATE_FILE
+        self._load_scheduler_state()
+        self._restore_pending()
+
     # -- recurring schedules ----------------------------------------------
+
+    # -- persistent schedule bookkeeping ----------------------------------
+
+    def _load_scheduler_state(self) -> None:
+        try:
+            data = json.loads(self._scheduler_state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict):
+            return
+        fired = data.get("fired")
+        if isinstance(fired, dict):
+            for key, value in fired.items():
+                if isinstance(key, str) and isinstance(value, (int, float)) and not isinstance(value, bool):
+                    self._fired[key] = float(value)
+        skips = data.get("skips")
+        if isinstance(skips, dict):
+            for key, values in skips.items():
+                if isinstance(key, str) and isinstance(values, list):
+                    self._skips[key] = {
+                        float(value)
+                        for value in values
+                        if isinstance(value, (int, float)) and not isinstance(value, bool)
+                    }
+
+    def _save_scheduler_state_locked(self) -> None:
+        """Caller holds schedule_lock."""
+        _atomic_write_json(
+            self._scheduler_state_file,
+            {
+                "fired": self._fired,
+                "skips": {key: sorted(values) for key, values in self._skips.items()},
+            },
+        )
 
     def _effective_next(self, schedule: dict, now: float, skips: dict[str, set[float]]) -> float | None:
         """Next occurrence for display, stepping over skipped occurrences."""
@@ -1149,6 +1232,7 @@ class PowerServer(ThreadingHTTPServer):
                         upcoming = next_occurrence(schedule, upcoming + 0.5)
                     skipped.add(upcoming)
                     following = self._effective_next(schedule, current, self._skips)
+                    self._save_scheduler_state_locked()
                 except ValueError:
                     return None
             log(f"Skipping next '{schedule_id}' ({datetime.fromtimestamp(upcoming):%a %H:%M})")
@@ -1159,6 +1243,7 @@ class PowerServer(ThreadingHTTPServer):
         """Run any schedule whose time fell within the grace window. Returns fired ids."""
         current = time.time() if now is None else now
         due: list[dict] = []
+        changed = False
         for schedule in load_schedules():
             try:
                 candidate = next_occurrence(schedule, current - SCHEDULE_GRACE_SECONDS)
@@ -1171,11 +1256,16 @@ class PowerServer(ThreadingHTTPServer):
                 skipped = self._skips.get(schedule_id)
                 if skipped and candidate in skipped:
                     skipped.discard(candidate)
+                    changed = True
                     continue
                 if self._fired.get(schedule_id) == candidate:
                     continue
                 self._fired[schedule_id] = candidate
+                changed = True
             due.append(schedule)
+        if changed:
+            with self.schedule_lock:
+                self._save_scheduler_state_locked()
         for schedule in due:
             log(f"Schedule '{schedule['id']}' fired: {schedule['action']}")
             self._run(schedule["action"], "schedule", None, f"schedule:{schedule['id']}")
@@ -1189,33 +1279,79 @@ class PowerServer(ThreadingHTTPServer):
                 return {"action": self._pending_action, "runAt": int(self._pending_run_at * 1000)}
             return None
 
-    def clear_pending(self) -> None:
+    def clear_pending(self, keep_state: bool = False) -> None:
         with self._lock:
             if self._pending_timer is not None:
                 self._pending_timer.cancel()
             self._pending_timer = None
             self._pending_run_at = None
             self._pending_action = None
+            self._pending_client = None
+            if not keep_state:
+                _delete_file(self._pending_state_file)
 
-    def schedule_pending(self, action: str, delay: float, client_ip: str) -> None:
-        log(f"Request from {client_ip}: {action} in {int(round(delay))}s")
+    def _restore_pending(self) -> None:
+        try:
+            data = json.loads(self._pending_state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict):
+            _delete_file(self._pending_state_file)
+            return
+        action = data.get("action")
+        run_at = data.get("runAt")
+        if (
+            action not in ALLOWED_DELAYED
+            or not isinstance(run_at, (int, float))
+            or isinstance(run_at, bool)
+        ):
+            _delete_file(self._pending_state_file)
+            return
+        run_at = float(run_at)
+        delay = run_at - time.time()
+        if delay < -PENDING_RESTORE_GRACE_SECONDS:
+            # Long overdue (the PC was off through it): don't surprise the user later.
+            _delete_file(self._pending_state_file)
+            return
+        client = data.get("client") if isinstance(data.get("client"), str) else "previous session"
+        delay = max(delay, ACTION_DELAY_SECONDS)
+        self._arm_pending(action, delay, client, run_at=run_at)
+        log(f"Restored pending {action} for {datetime.fromtimestamp(run_at):%H:%M:%S}.")
+
+    def _arm_pending(self, action: str, delay: float, client_ip: str, run_at: float | None = None) -> None:
+        target_run_at = time.time() + delay if run_at is None else run_at
+        holder: dict[str, threading.Timer] = {}
 
         def fire() -> None:
             with self._lock:
+                if holder.get("timer") is not self._pending_timer:
+                    return  # replaced by a newer pending action
                 self._pending_timer = None
                 self._pending_run_at = None
                 self._pending_action = None
+                self._pending_client = None
+                _delete_file(self._pending_state_file)
             self._run(action, client_ip, None, action)
 
         with self._lock:
             if self._pending_timer is not None:
                 self._pending_timer.cancel()
-            timer = threading.Timer(delay, fire)
+            timer = threading.Timer(max(0.0, delay), fire)
             timer.daemon = True
+            holder["timer"] = timer
             self._pending_timer = timer
-            self._pending_run_at = time.time() + delay
+            self._pending_run_at = target_run_at
             self._pending_action = action
+            self._pending_client = client_ip
+            _atomic_write_json(
+                self._pending_state_file,
+                {"action": action, "runAt": target_run_at, "client": client_ip},
+            )
             timer.start()
+
+    def schedule_pending(self, action: str, delay: float, client_ip: str) -> None:
+        log(f"Request from {client_ip}: {action} in {int(round(delay))}s")
+        self._arm_pending(action, delay, client_ip, run_at=time.time() + delay)
 
     # -- immediate actions ------------------------------------------------
 
@@ -1315,8 +1451,12 @@ class PowerServer(ThreadingHTTPServer):
             log(f"Could not run '{name}': {exc}")
 
     def shutdown_all(self) -> None:
-        """Cancel timers; called when the server stops."""
-        self.clear_pending()
+        """Cancel timers; called when the server stops.
+
+        Keeps pending_action.json so the server that takes over the port (or the
+        tray app after a restart) can re-arm the delayed action.
+        """
+        self.clear_pending(keep_state=True)
         with self._lock:
             timers = list(self._timers)
             self._timers.clear()
@@ -2186,7 +2326,7 @@ def print_banner(
 
 
 def main(argv: list[str] | None = None) -> int:
-    global CONFIG_PATH
+    global CONFIG_PATH, STATE_DIR
 
     frozen = bool(getattr(sys, "frozen", False))
     raw_argv = list(sys.argv[1:] if argv is None else argv)
@@ -2227,6 +2367,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.config:
         CONFIG_PATH = Path(args.config).expanduser().resolve()
+        STATE_DIR = CONFIG_PATH.parent
 
     if args.supervisor:
         args.quiet = True

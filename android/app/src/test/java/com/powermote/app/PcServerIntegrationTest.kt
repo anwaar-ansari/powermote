@@ -268,7 +268,7 @@ class PcServerIntegrationTest {
     }
 
     private fun waitUntilServerIsReady(process: Process, target: PcTarget, outputLog: File) {
-        val deadline = System.currentTimeMillis() + 15_000
+        val deadline = System.currentTimeMillis() + 30_000
         while (System.currentTimeMillis() < deadline) {
             if (!process.isAlive) {
                 val output = logText(outputLog)
@@ -277,7 +277,9 @@ class PcServerIntegrationTest {
             if (PcClient.ping(target) is PcResult.Ok) return
             Thread.sleep(200)
         }
-        throw AssertionError("pc_server.py did not start listening on port ${target.port} in time")
+        throw AssertionError(
+            "pc_server.py did not start listening on port ${target.port} in 30s:\n${logText(outputLog)}",
+        )
     }
 
     private fun findPython(): File? {

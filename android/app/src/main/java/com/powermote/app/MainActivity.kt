@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -174,7 +175,7 @@ internal fun PowerMoteApp(
     var showSendDialog by remember { mutableStateOf(false) }
     var sendInitialText by remember { mutableStateOf("") }
     var showStatsDialog by remember { mutableStateOf(false) }
-    var refreshCounter by remember { mutableStateOf(0) }
+    var refreshCounter by remember { mutableIntStateOf(0) }
     var pendingForNotification by remember { mutableStateOf<PendingAction?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()

@@ -33,6 +33,7 @@ class ServerTestCase(unittest.TestCase):
 
         patches = [
             mock.patch.object(pc_server, "CONFIG_PATH", self.config_path),
+            mock.patch.object(pc_server, "STATE_DIR", Path(self.tempdir.name)),
             mock.patch.object(pc_server, "log", side_effect=self.logs.append),
             mock.patch.object(pc_server, "ACTION_DELAY_SECONDS", 0.05),
             mock.patch.object(pc_server, "SCENE_STEP_DELAY", 0.02),
@@ -256,6 +257,66 @@ class SleepTimerTests(ServerTestCase):
         runs = [line for line in self.logs if "Would run:" in line]
         self.assertEqual(len(runs), 1)
         self.assertIsNone(self.server.pending_info())
+
+    def test_pending_timer_survives_a_handoff(self) -> None:
+        self.server.schedule_pending("sleep", 0.35, "127.0.0.1")
+        before = self.server.pending_info()
+        self.assertIsNotNone(before)
+
+        # The boot server stops (as the supervisor makes it during a hand-off);
+        # the successor on the same state directory resumes the same timer.
+        self.server.shutdown_all()
+        self.assertIsNone(self.server.pending_info())
+        self.logs.clear()
+        successor = pc_server.PowerServer(("127.0.0.1", 0), TOKEN, dry_run=True, mac=MAC, pair_code="123456")
+        self.addCleanup(successor.server_close)
+        self.addCleanup(successor.shutdown_all)
+        restored = successor.pending_info()
+        self.assertIsNotNone(restored)
+        self.assertEqual("sleep", restored["action"])
+        self.assertEqual(before["runAt"], restored["runAt"])
+        self.assertTrue(self.wait_for_log("[dry-run] Would run:", timeout=2.0))
+        time.sleep(0.1)
+        self.assertIsNone(successor.pending_info())
+        self.assertFalse((Path(self.tempdir.name) / pc_server.PENDING_STATE_FILE).exists())
+
+    def test_cancel_removes_persisted_pending_action(self) -> None:
+        self.request("POST", "/action", body={"action": "shutdown", "delaySeconds": 600})
+        state = Path(self.tempdir.name) / pc_server.PENDING_STATE_FILE
+        deadline = time.time() + 1.0
+        while not state.exists() and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(state.exists())
+        self.request("POST", "/action", body={"action": "cancel"})
+        deadline = time.time() + 1.0
+        while state.exists() and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(state.exists())
+        successor = pc_server.PowerServer(("127.0.0.1", 0), TOKEN, dry_run=True, mac=MAC, pair_code="123456")
+        self.addCleanup(successor.server_close)
+        self.assertIsNone(successor.pending_info())
+
+    def test_far_expired_pending_state_is_discarded(self) -> None:
+        state = Path(self.tempdir.name) / pc_server.PENDING_STATE_FILE
+        state.write_text(
+            json.dumps(
+                {"action": "sleep", "runAt": time.time() - pc_server.PENDING_RESTORE_GRACE_SECONDS - 60}
+            ),
+            encoding="utf-8",
+        )
+        successor = pc_server.PowerServer(("127.0.0.1", 0), TOKEN, dry_run=True, mac=MAC, pair_code="123456")
+        self.addCleanup(successor.server_close)
+        self.addCleanup(successor.shutdown_all)
+        self.assertIsNone(successor.pending_info())
+        self.assertFalse(state.exists())
+
+    def test_invalid_pending_state_is_ignored(self) -> None:
+        state = Path(self.tempdir.name) / pc_server.PENDING_STATE_FILE
+        state.write_text(json.dumps({"action": "format-disk", "runAt": time.time() + 30}), encoding="utf-8")
+        successor = pc_server.PowerServer(("127.0.0.1", 0), TOKEN, dry_run=True, mac=MAC, pair_code="123456")
+        self.addCleanup(successor.server_close)
+        self.assertIsNone(successor.pending_info())
+        self.assertFalse(state.exists())
 
 
 class CustomButtonTests(ServerTestCase):
@@ -992,6 +1053,29 @@ class ScheduleServerTests(ServerTestCase):
         self.assertEqual(["reboot"], self.server.check_schedules(thursday_0400 + 1))
         self.assertTrue(self.wait_for_log("Schedule 'reboot' fired: restart"))
         self.assertTrue(self.wait_for_log("[dry-run] Would run:"))
+
+    def test_fired_schedule_does_not_repeat_on_a_restarted_server(self) -> None:
+        self.write_config({"token": TOKEN, "schedules": [self.NIGHT]})
+        self.assertEqual(["night"], self.server.check_schedules(self.WED_2330 + 5))
+        time.sleep(0.1)
+        self.logs.clear()
+        successor = pc_server.PowerServer(("127.0.0.1", 0), TOKEN, dry_run=True, mac=MAC, pair_code="123456")
+        self.addCleanup(successor.server_close)
+        self.addCleanup(successor.shutdown_all)
+        self.assertEqual([], successor.check_schedules(self.WED_2330 + 30))
+        time.sleep(0.1)
+        self.assertFalse(any("fired" in line for line in self.logs))
+
+    def test_skip_survives_a_restarted_server(self) -> None:
+        self.write_config({"token": TOKEN, "schedules": [self.NIGHT]})
+        self.assertIsNotNone(self.server.skip_schedule("night", now=self.WED_2330 - 3600))
+        successor = pc_server.PowerServer(("127.0.0.1", 0), TOKEN, dry_run=True, mac=MAC, pair_code="123456")
+        self.addCleanup(successor.server_close)
+        self.addCleanup(successor.shutdown_all)
+        displayed = successor.schedules_info(self.WED_2330 - 3600)[0]["nextRunAt"]
+        self.assertEqual(int((self.WED_2330 + 86400) * 1000), displayed)
+        self.assertEqual([], successor.check_schedules(self.WED_2330 + 5))
+        self.assertEqual(["night"], successor.check_schedules(self.WED_2330 + 86400 + 5))
 
 
 class TokenTests(unittest.TestCase):

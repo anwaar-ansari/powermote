@@ -15,7 +15,7 @@ Requirements: JDK 17, Android SDK platform 36 + build-tools 37.0.0, Python 3.9+.
 ```powershell
 # PC server (Windows, Linux, macOS; tests always run in dry-run mode)
 cd pc
-python -m unittest -v test_pc_server          # 87 tests
+python -m unittest -v test_pc_server          # 93 tests
 
 # Android app
 cd ..\android

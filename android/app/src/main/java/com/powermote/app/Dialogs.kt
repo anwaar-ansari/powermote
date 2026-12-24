@@ -49,6 +49,7 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -462,7 +463,7 @@ internal sealed interface StatsState {
 
 @Composable
 internal fun PcStatsDialog(target: PcTarget, onDismiss: () -> Unit) {
-    var reload by remember { mutableStateOf(0) }
+    var reload by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<StatsState>(StatsState.Loading) }
 
     LaunchedEffect(reload) {
@@ -740,7 +741,7 @@ internal suspend fun runConnectionDoctor(target: PcTarget, discoveryTimeoutMs: L
 @Composable
 internal fun ConnectionDoctorDialog(target: PcTarget, onDismiss: () -> Unit) {
     val context: Context = LocalContext.current
-    var attempt by remember { mutableStateOf(0) }
+    var attempt by remember { mutableIntStateOf(0) }
     var checks by remember { mutableStateOf<List<DoctorCheck>?>(null) }
 
     LaunchedEffect(attempt) {
